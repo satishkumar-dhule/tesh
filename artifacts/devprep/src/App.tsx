@@ -4,14 +4,37 @@ import { questions as allQuestions } from "@/data/questions";
 import { flashcards as allFlashcards } from "@/data/flashcards";
 import { examQuestions } from "@/data/exam";
 import { voicePrompts } from "@/data/voicePractice";
+import { codingChallenges as allCoding } from "@/data/coding";
 import { QAPage } from "@/pages/QAPage";
 import { FlashcardsPage } from "@/pages/FlashcardsPage";
 import { MockExamPage } from "@/pages/MockExamPage";
 import { VoicePracticePage } from "@/pages/VoicePracticePage";
+import { CodingPage } from "@/pages/CodingPage";
 import { OnboardingModal } from "@/components/OnboardingModal";
 import { Sun, Moon } from "lucide-react";
 
-type Section = "qa" | "flashcards" | "exam" | "voice";
+type Section = "qa" | "flashcards" | "exam" | "voice" | "coding";
+
+const LS_KEYS = {
+  selectedIds: "devprep:selectedIds",
+  channelId: "devprep:channelId",
+  theme: "devprep:theme",
+  section: "devprep:section",
+} as const;
+
+function lsGet<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function lsSet(key: string, value: unknown) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
 
 function OctocatLogo({ size = 22, className }: { size?: number; className?: string }) {
   return (
@@ -22,15 +45,33 @@ function OctocatLogo({ size = 22, className }: { size?: number; className?: stri
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [channelId, setChannelId] = useState("javascript");
-  const [section, setSection] = useState<Section>("qa");
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [showOnboarding, setShowOnboarding] = useState(true);
+  const [theme, setTheme] = useState<"dark" | "light">(() =>
+    lsGet<"dark" | "light">(LS_KEYS.theme, "dark")
+  );
+  const [channelId, setChannelId] = useState<string>(() =>
+    lsGet(LS_KEYS.channelId, "javascript")
+  );
+  const [section, setSection] = useState<Section>(() =>
+    lsGet<Section>(LS_KEYS.section, "qa")
+  );
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
+    const arr = lsGet<string[]>(LS_KEYS.selectedIds, []);
+    return arr.length > 0 ? new Set(arr) : new Set<string>();
+  });
+  const [showOnboarding, setShowOnboarding] = useState(() =>
+    lsGet<string[]>(LS_KEYS.selectedIds, []).length === 0
+  );
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
+    lsSet(LS_KEYS.theme, theme);
   }, [theme]);
+
+  useEffect(() => { lsSet(LS_KEYS.channelId, channelId); }, [channelId]);
+  useEffect(() => { lsSet(LS_KEYS.section, section); }, [section]);
+  useEffect(() => {
+    lsSet(LS_KEYS.selectedIds, [...selectedIds]);
+  }, [selectedIds]);
 
   const ch = channels.find(c => c.id === channelId)!;
 
@@ -52,6 +93,12 @@ export default function App() {
 
   const filteredVoicePs = useMemo(() => voicePrompts.filter(p => p.channelId === channelId), [channelId]);
 
+  const filteredCoding = useMemo(() => {
+    const filter = ch?.tagFilter;
+    if (!filter) return allCoding;
+    return allCoding.filter(c => c.tags.some(t => filter.includes(t)) || c.channelId === channelId);
+  }, [ch, channelId]);
+
   const handleChannelSwitch = (id: string) => {
     setChannelId(id);
     const newCh = channels.find(c => c.id === id)!;
@@ -60,10 +107,17 @@ export default function App() {
     const newVoice = voicePrompts.filter(p => p.channelId === id);
     const newQs = newFilter ? allQuestions.filter(q => q.tags.some(t => newFilter.includes(t))) : allQuestions;
     const newFc = newFilter ? allFlashcards.filter(f => f.tags.some(t => newFilter.includes(t))) : allFlashcards;
+    const newCode = newFilter ? allCoding.filter(c => c.tags.some(t => newFilter.includes(t)) || c.channelId === id) : allCoding;
 
-    const counts: Record<Section, number> = { qa: newQs.length, flashcards: newFc.length, exam: newExam.length, voice: newVoice.length };
+    const counts: Record<Section, number> = {
+      qa: newQs.length,
+      flashcards: newFc.length,
+      exam: newExam.length,
+      voice: newVoice.length,
+      coding: newCode.length,
+    };
     if (counts[section] === 0) {
-      const preferred: Section[] = ["exam", "voice", "flashcards", "qa"];
+      const preferred: Section[] = ["coding", "exam", "voice", "flashcards", "qa"];
       const fallback = preferred.find(s => counts[s] > 0);
       if (fallback) setSection(fallback);
     }
@@ -85,13 +139,15 @@ export default function App() {
     flashcards: filteredFlashcards.length,
     exam: filteredExamQs.length,
     voice: filteredVoicePs.length,
+    coding: filteredCoding.length,
   };
 
   const sectionTabs: { id: Section; label: string; emoji: string }[] = [
     { id: "qa", label: "Q&A", emoji: "📖" },
     { id: "flashcards", label: "Flashcards", emoji: "🃏" },
+    { id: "coding", label: "Coding", emoji: "💻" },
     { id: "exam", label: "Mock Exam", emoji: "📝" },
-    { id: "voice", label: "Voice Practice", emoji: "🎤" },
+    { id: "voice", label: "Voice", emoji: "🎤" },
   ];
 
   if (showOnboarding) {
@@ -158,7 +214,6 @@ export default function App() {
                 style={{
                   borderBottom: `2px solid ${channelId === c.id ? c.color : "transparent"}`,
                   fontWeight: channelId === c.id ? 600 : 400,
-                  color: channelId === c.id ? undefined : undefined,
                 }}
               >
                 <span className={channelId === c.id ? "text-foreground" : "text-muted-foreground"}>{c.emoji}</span>
@@ -198,7 +253,6 @@ export default function App() {
             ))}
           </>
         )}
-        {/* Edit tracks */}
         <button
           data-testid="edit-tracks-btn"
           onClick={() => setShowOnboarding(true)}
@@ -210,7 +264,7 @@ export default function App() {
 
       {/* Section tabs */}
       <div
-        className="flex-shrink-0 flex items-center border-b border-border px-4 gap-0.5 bg-background"
+        className="flex-shrink-0 flex items-center border-b border-border px-4 gap-0.5 bg-background overflow-x-auto"
         style={{ height: 44 }}
         data-testid="section-tabs"
       >
@@ -219,7 +273,7 @@ export default function App() {
             key={tab.id}
             data-testid={`section-tab-${tab.id}`}
             onClick={() => setSection(tab.id)}
-            className="flex items-center gap-1.5 px-3 h-11 text-sm transition-all"
+            className="flex items-center gap-1.5 px-3 h-11 text-sm transition-all shrink-0"
             style={{
               borderBottom: `2px solid ${section === tab.id ? "hsl(var(--chart-3))" : "transparent"}`,
               fontWeight: section === tab.id ? 600 : 400,
@@ -251,6 +305,9 @@ export default function App() {
         {section === "flashcards" && (
           <FlashcardsPage flashcards={filteredFlashcards} categories={flashcardCategories} channelId={channelId} />
         )}
+        {section === "coding" && (
+          <CodingPage challenges={filteredCoding} channelId={channelId} />
+        )}
         {section === "exam" && (
           <MockExamPage questions={filteredExamQs} channelId={channelId} />
         )}
@@ -259,7 +316,6 @@ export default function App() {
         )}
       </div>
 
-      {/* Onboarding modal (re-open) */}
       {showOnboarding && (
         <OnboardingModal
           onDone={handleOnboardingDone}
