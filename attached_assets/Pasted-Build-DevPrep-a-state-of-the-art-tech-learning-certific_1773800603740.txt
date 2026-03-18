@@ -1,0 +1,183 @@
+Build DevPrep — a state-of-the-art tech learning & certification prep SPA.
+## Stack
+- React 18 + Vite + TypeScript, pnpm monorepo (package name @workspace/qa-explorer)
+- All inline styles (no Tailwind, no CSS modules), lucide-react for icons
+- No backend — all data is static TypeScript files
+## GitHub-inspired theme
+Two palettes in src/lib/theme.ts:
+dark:  bg:#0d1117  surface:#161b22  surface2:#21262d  border:#30363d
+       borderMid:#21262d  text:#c9d1d9  textBright:#e6edf3
+       textMuted:#8b949e  textFaint:#6e7681  accent:#388bfd
+       accentSoft:#79c0ff  green:#56d364  yellow:#e3b341
+       orange:#ffa657  red:#f78166  purple:#d2a8ff
+       codeBg:#161b22  codeText:#e6edf3
+light: bg:#ffffff  surface:#f6f8fa  surface2:#eaeef2  border:#d0d7de
+       borderMid:#e1e4e8  text:#24292f  textBright:#1f2328
+       textMuted:#57606a  textFaint:#8c959f  accent:#0969da
+       accentSoft:#0550ae  green:#1a7f37  yellow:#9a6700
+       orange:#bc4c00  red:#cf222e  purple:#8250df
+       codeBg:#f6f8fa  codeText:#1f2328
+export type Colors = typeof dark
+## App layout (App.tsx)
+Root div: height:100vh, display:flex, flex-direction:column, overflow:hidden.
+No calc(100vh - Xpx) anywhere — pure flexbox throughout.
+Row 1 — Header (52px, flex-shrink:0):
+  background: dark=#010409 / light=#f6f8fa, border-bottom
+  Left: GitHub Octocat SVG + "DevPrep" text + "/" separator + active channel emoji & name + certCode badge if cert channel
+  Right: Sun/Moon theme toggle button
+Row 2 — Channel bar (flex-shrink:0):
+  Same background as header, border-bottom, overflow-x:auto, padding:0 16px
+  Label "TECH" (uppercase, 10px), then tech channel tabs, thin vertical divider, label "CERTS", then cert channel tabs
+  Tab style: underline (border-bottom: 2px solid channelColor when active, transparent otherwise), no background
+  Active tab: fontWeight:600, textBright. Inactive: textMuted
+Row 3 — Section tabs (44px, flex-shrink:0):
+  background: c.bg, border-bottom
+  Tabs: 📖 Q&A · 🃏 Flashcards · 📝 Mock Exam · 🎤 Voice Practice
+  Style: underline (border-bottom: 2px solid c.orange when active), count badges showing items for current channel
+Row 4 — Content (flex:1, display:flex, overflow:hidden, min-height:0):
+  Renders the active page component; each page fills 100% height via flex
+## Channels (src/data/channels.ts)
+Interface: { id, name, shortName, emoji, color, type:"tech"|"cert", certCode?, description, tagFilter? }
+Tech channels:
+- javascript  "JavaScript"  "JS"  ⚡  #f7df1e  tags:[javascript,async,closures,prototype,types,generators]
+- react        "React"       "React"  ⚛️  #61dafb  tags:[react,hooks,state,performance]
+- algorithms   "Algorithms"  "Algo"  🔢  #a371f7  tags:[algorithms,sorting,big-o,dynamic-programming,trees,graphs]
+- devops       "DevOps"      "DevOps"  🔧  #ffa657  tags:[devops,docker,ci-cd,linux]
+- kubernetes   "Kubernetes"  "K8s"  ☸️  #326ce5  tags:[kubernetes,k8s,containers,orchestration]
+- networking   "Networking"  "Net"  📡  #3fb950  tags:[networking,http,rest,dns]
+- system-design "System Design" "SysD"  🏗️  #bc8cff  tags:[cs,distributed,concurrency,memory,oop,data-structures]
+Cert channels:
+- aws-saa  "AWS Solutions Architect"  "AWS SAA"  ☁️  #ff9900  SAA-C03  tags:[aws,cloud]
+- aws-dev  "AWS Developer"            "AWS Dev"  🛠️  #ff9900  DVA-C02  tags:[aws,cloud,serverless]
+- cka      "Certified Kubernetes Admin" "CKA"  🎓  #326ce5  CKA  tags:[kubernetes,k8s]
+- terraform "HashiCorp Terraform"     "Terraform"  🏔️  #7b42bc  TA-002-P  tags:[terraform,iac,devops]
+When switching channels, auto-switch section if current section has no content for new channel (prefer exam > voice > flashcards).
+## Data types
+### Question (src/data/questions.ts)
+AnswerSection union:
+- { type:"short"; content:string }  — markdown (**bold**, `code`)
+- { type:"code"; language:string; content:string; filename?:string }
+- { type:"diagram"; title:string; description:string; svgContent:string }
+- { type:"video"; title:string; url:string; description:string }
+- { type:"related"; topics:{title,description,tag}[] }
+- { type:"eli5"; content:string }
+Question: { id, number, title, tags:string[], difficulty:"beginner"|"intermediate"|"advanced",
+            votes:number, views:string, askedBy:string, askedAt:string, sections:AnswerSection[] }
+Include at least 8 questions covering: JS event loop, JS closures, React hooks, React reconciliation,
+Big-O notation, TCP/IP model, distributed systems CAP theorem, CSS flexbox vs grid.
+Each question should have 3–6 sections mixing short answer, code example, diagram (inline SVG), and related topics.
+### Flashcard (src/data/flashcards.ts)
+{ id, front, back, hint?, tags:string[], difficulty:"beginner"|"intermediate"|"advanced",
+  category:string, codeExample?:{language:string; code:string} }
+CardStatus = "unseen" | "known" | "reviewing" | "hard"
+Include ~20 flashcards across categories: JavaScript, React, Algorithms, Networking, CS Fundamentals.
+### ExamQuestion (src/data/exam.ts)
+{ id, channelId, domain:string, question:string, choices:{id:"A"|"B"|"C"|"D"; text:string}[],
+  correct:"A"|"B"|"C"|"D", explanation:string, difficulty:"easy"|"medium"|"hard" }
+Include 10 questions per cert channel: javascript(10), react(5), algorithms(3), aws-saa(12), cka(10), terraform(3).
+### VoicePrompt (src/data/voicePractice.ts)
+{ id, channelId, prompt:string, type:"technical"|"behavioral"|"scenario"|"explain",
+  timeLimit:number, difficulty:"beginner"|"intermediate"|"advanced",
+  domain:string, keyPoints:string[], followUp?:string }
+Include 2–4 prompts per channel: javascript(4), react(2), system-design(3), aws-saa(2), aws-dev(1), cka(3), devops(2), terraform(1), networking(1).
+## Page components
+### QAPage — props: { c:Colors, questions:Question[], channelId:string }
+Layout: flex row, height:100%, overflow:hidden
+- Left sidebar (260px, border-right, overflow-y:auto):
+  - Header with BookOpen icon, "Questions" label, count badge
+  - List: each item has Q-number chip, difficulty, title (2-line clamp). Active: left border 2px solid accent, accent bg tint
+- Main (flex:1, overflow-y:auto):
+  - Sticky sub-toolbar (44px): mobile menu btn, search input, counter "X / Y", prev/next buttons
+  - Content (max-width:780px, centered): question header card (difficulty badge, section-type chips, title, votes/views/author/date, tags), then sections rendered in order
+  - Section renderers:
+    - short: colored chip label + markdown text (**bold** → <strong>, `code` → styled <code>)
+    - code: chip + code block with filename bar + copy button + syntax-highlighted <pre> (JS keywords, strings, numbers, function names colored)
+    - diagram: chip + card with title/description header + SVG content centered
+    - video: chip + thumbnail with play button that lazy-loads iframe on click
+    - related: chip + responsive grid of topic cards
+    - eli5: chip + pastel card with 🧒 emoji + markdown text
+  - Bottom nav: Previous / dot-progress / Next buttons
+  - Keyboard: ←/→ or h/l to navigate; resets scroll to top on change
+- Empty state if no questions for channel
+### FlashcardsPage — props: { c:Colors, flashcards:Flashcard[], categories:string[], channelId:string }
+Layout: flex row, height:100%, overflow:hidden
+- Left sidebar (260px):
+  - Header: Layers icon, count badge
+  - Progress bar (% of known+reviewing out of total)
+  - Status grid: 2×2 pills for known(green)/reviewing(yellow)/hard(red)/unseen(muted) with counts
+  - Category filter (only shown if >1 category): All + each category as text buttons, active = accent color
+  - Card list: each shows status icon, front text (2-line clamp), index number. Active = left accent border
+- Main (flex:1):
+  - Toolbar (44px sticky): mobile menu, Shuffle toggle button, Reset button, counter, prev/next
+  - Card area (centered, min-height fill): 3D CSS flip card (perspective:1200, rotateY 180° on flip)
+    - Front face: category label (uppercase), front text (17px bold)
+    - Back face: "ANSWER" label in accent, back text, code example pre-block if exists
+    - Click to flip; "Click to reveal answer" hint on front
+  - Status chips row (4 chips, highlighted = current card's status)
+  - Action buttons (shown after flip): ✅ Know it / 🔄 Review / ❌ Hard → marks status + advances
+  - Keyboard hints: Space=flip, ←/→=navigate, 1/2/3=mark
+- Done screen: emoji + stats (known/reviewing/hard counts) + Restart button
+- Empty state if no flashcards for channel
+### MockExamPage — props: { c:Colors, questions:ExamQuestion[], channelId:string }
+Phases: ready → exam → result → review
+Ready screen: Trophy icon, question count + 45min + 72% pass info, stat cards grid, "Start Exam →" button
+Exam/Review layout: flex row
+- Left navigator (220px):
+  - Answered X/Y progress bar
+  - 5-column grid of question number buttons: green bg if answered, yellow border if flagged, accent border if current
+  - Legend: Answered/Unanswered/Flagged counts
+- Main:
+  - Toolbar (44px sticky):
+    - Exam mode: countdown timer with circular progress bar (green→yellow→red as time runs out), Flag button, Submit button
+    - Review mode: "Review Mode" label, "← Back to results" button
+  - Question area (max-width:700px centered):
+    - "Question X of Y" + difficulty badge + flagged indicator
+    - Question text
+    - Choice buttons A/B/C/D:
+      - Exam: selected = accent tint
+      - Review: correct = green tint + CheckCircle icon, wrong selected = red tint + XCircle icon
+    - Explanation block (review only): AlertCircle icon + explanation text
+    - Previous / Next navigation buttons; last question shows "Submit Exam"
+Result screen: Score circle (green if ≥72%, red otherwise), pass/fail message, breakdown by difficulty (progress bars), Review Answers + Retry buttons
+Empty state if no exam questions for channel
+### VoicePracticePage — props: { c:Colors, prompts:VoicePrompt[], channelId:string }
+Layout: flex row
+- Left sidebar (260px):
+  - Volume2 icon, "Prompts" label, count badge
+  - List: each shows prompt number, difficulty emoji (🟢/🟡/🔴), star rating if rated, prompt text (2-line clamp)
+- Main:
+  - Toolbar (44px): Shuffle toggle, counter, prev/next
+  - Content:
+    - Prompt card: domain (uppercase), difficulty badge, time limit, prompt text (18px bold)
+    - Countdown (3-2-1 big number) when phase="countdown"
+    - Recording panel: SVG circular timer with stroke-dashoffset animation, mm:ss elapsed, recording status
+      - Idle: "Start" button (accent)
+      - Recording: "Stop" button (red)
+      - Done: "Retry" button
+    - Transcript block (shown when transcript exists): "Your response" label + text
+    - Key Points accordion: click to expand/collapse, shows checklist with CheckCircle2 icons
+    - Self-rating (shown after done): 5 star buttons + "Next →" button
+Speech recognition: use window.SpeechRecognition || window.webkitSpeechRecognition, continuous=true, interimResults=true. Gracefully skip if not available.
+Empty state if no prompts for channel
+## State management
+App.tsx owns: theme ("dark"|"light"), channelId (default "javascript"), section ("qa"|"flashcards"|"exam"|"voice")
+All filtering via useMemo:
+- questions = allQuestions filtered by ch.tagFilter tags (any match), or all if no tagFilter
+- flashcards = allFlashcards filtered same way
+- categories = [...new Set(flashcards.map(f => f.category))]
+- examQs = examQuestions.filter(q => q.channelId === channelId)
+- voicePs = voicePrompts.filter(p => p.channelId === channelId)
+Section tab badges show counts from the above filtered arrays.
+## Mobile support
+CSS class "sidebar": hidden on screens ≤768px
+CSS class "mob-menu": display:none by default, display:flex on ≤768px
+Mobile sidebar: fixed overlay with dark backdrop + slide-in panel (280px)
+Each page has a "☰" mobile menu button (class mob-menu) in its toolbar
+## Styling details
+- Font: system-ui / -apple-system / Segoe UI / Helvetica / Arial
+- Border radius: 6–8px for cards, 20px for pills/badges, 99px for progress bars
+- Scrollbar: 6px, transparent track, c.border thumb
+- body { margin:0; overflow:hidden }
+- All transitions: 0.15s ease for color/border, 0.4–0.5s for flip/progress animations
+- Hover states on interactive elements (buttons, list items) using inline onMouseEnter/Leave or :hover via class
+- Section chip labels colored per type (accent=short, yellow=code, purple=diagram, red=video, green=related, orange=eli5)
