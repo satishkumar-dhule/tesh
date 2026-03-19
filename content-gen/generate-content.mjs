@@ -1,16 +1,17 @@
 /**
  * DevPrep Content Generator — powered by opencode-ai
  *
- * Uses `opencode-ai` CLI to generate realistic, structured DevPrep content
- * (questions, flashcards, exams, voice prompts, coding challenges), then
- * saves each item as a JSON row in a local SQLite database.
+ * Generates realistic, structured DevPrep content (questions, flashcards,
+ * exams, voice prompts, coding challenges) and saves each item as a JSON row
+ * in a local SQLite database (data/devprep.db).
  *
- * The api-server reads from this SQLite DB and exposes it at /api/content.
+ * The api-server reads from this DB and exposes content at /api/content.
  * The DevPrep frontend merges static + dynamic data at runtime.
  *
  * Usage:
- *   node generate-content.mjs
+ *   node generate-content.mjs                              # auto: 1 item per type for lowest channel
  *   TARGET_CHANNEL=javascript CONTENT_TYPE=question node generate-content.mjs
+ *   TARGET_CHANNEL=javascript CONTENT_TYPE=all COUNT=2 node generate-content.mjs
  */
 
 import { spawn } from "child_process";
@@ -23,13 +24,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_PATH = path.resolve(__dirname, "../data/devprep.db");
 const require = createRequire(import.meta.url);
 
-// ── Config ───────────────────────────────────────────────────────────────────
+// ── Config ────────────────────────────────────────────────────────────────────
 const TARGET_CHANNEL = process.env.TARGET_CHANNEL || "";
+// CONTENT_TYPE: "auto" | "all" | "question" | "flashcard" | "exam" | "voice" | "coding"
+// "auto" = 1 item for the lowest-count channel per type
+// "all"  = COUNT items per type for TARGET_CHANNEL (or auto-detect per type)
 const CONTENT_TYPE = process.env.CONTENT_TYPE || "auto";
 const COUNT = parseInt(process.env.COUNT || "1", 10);
 const LOW_THRESHOLD = 5;
 
-// ── Load better-sqlite3 ───────────────────────────────────────────────────────
+// ── SQLite setup ──────────────────────────────────────────────────────────────
 const Database = require("better-sqlite3");
 
 function openDb() {
@@ -50,22 +54,26 @@ function openDb() {
   return db;
 }
 
-// ── Channel definitions ───────────────────────────────────────────────────────
+// ── Channels ──────────────────────────────────────────────────────────────────
 const CHANNELS = [
   { id: "javascript", name: "JavaScript", tags: ["javascript", "async", "closures", "prototype"] },
-  { id: "react", name: "React", tags: ["react", "hooks", "state", "performance"] },
+  { id: "react",      name: "React",      tags: ["react", "hooks", "state", "performance"] },
   { id: "algorithms", name: "Algorithms", tags: ["algorithms", "sorting", "big-o", "dynamic-programming"] },
-  { id: "devops", name: "DevOps", tags: ["devops", "docker", "ci-cd", "linux"] },
+  { id: "devops",     name: "DevOps",     tags: ["devops", "docker", "ci-cd", "linux"] },
   { id: "kubernetes", name: "Kubernetes", tags: ["kubernetes", "k8s", "containers"] },
   { id: "networking", name: "Networking", tags: ["networking", "http", "rest", "dns"] },
   { id: "system-design", name: "System Design", tags: ["cs", "distributed", "concurrency", "oop"] },
-  { id: "aws-saa", name: "AWS Solutions Architect", tags: ["aws", "cloud"] },
-  { id: "aws-dev", name: "AWS Developer", tags: ["aws", "serverless"] },
-  { id: "cka", name: "Certified Kubernetes Admin", tags: ["kubernetes", "k8s"] },
-  { id: "terraform", name: "HashiCorp Terraform", tags: ["terraform", "iac"] },
+  { id: "aws-saa",    name: "AWS Solutions Architect", tags: ["aws", "cloud"] },
+  { id: "aws-dev",    name: "AWS Developer",           tags: ["aws", "serverless"] },
+  { id: "cka",        name: "Certified Kubernetes Admin", tags: ["kubernetes", "k8s"] },
+  { id: "terraform",  name: "HashiCorp Terraform",     tags: ["terraform", "iac"] },
 ];
 
-// ── Count existing generated items per channel ────────────────────────────────
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function makeId(prefix) {
+  return `${prefix}-gen-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 function countGenerated(db, type) {
   const rows = db
     .prepare("SELECT channel_id, COUNT(*) as n FROM generated_content WHERE content_type = ? GROUP BY channel_id")
@@ -75,35 +83,31 @@ function countGenerated(db, type) {
   return map;
 }
 
-function findLowChannels(db, type) {
+function findLowestChannel(db, type) {
   const counts = countGenerated(db, type);
-  return CHANNELS
+  const sorted = CHANNELS
     .map((ch) => ({ channel: ch, count: counts[ch.id] || 0 }))
     .filter((x) => x.count < LOW_THRESHOLD)
     .sort((a, b) => a.count - b.count);
+  return sorted.length > 0 ? sorted[0] : null;
 }
 
-// ── Unique ID generator ───────────────────────────────────────────────────────
-function makeId(prefix) {
-  return `${prefix}-gen-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+function saveToDb(db, id, channelId, type, dataObj) {
+  db.prepare(`
+    INSERT OR REPLACE INTO generated_content (id, channel_id, content_type, data, created_at)
+    VALUES (?, ?, ?, ?, strftime('%s', 'now'))
+  `).run(id, channelId, type, JSON.stringify(dataObj));
+  console.log(`   ✅ Saved ${type} [${id}] for channel "${channelId}"`);
 }
 
-// ── Run opencode CLI ──────────────────────────────────────────────────────────
+// ── opencode runner ───────────────────────────────────────────────────────────
 function runOpencode(prompt) {
   return new Promise((resolve, reject) => {
-    // opencode-ai installs the `opencode` binary
-    // Use `opencode run "<prompt>"` for non-interactive generation
-    const opencodebin = path.resolve(__dirname, "node_modules/.bin/opencode");
-    const bin = fs.existsSync(opencodebin) ? opencodebin : "opencode";
-
-    console.log(`\n🤖 Running opencode...`);
+    const binPath = path.resolve(__dirname, "node_modules/.bin/opencode");
+    const bin = fs.existsSync(binPath) ? binPath : "opencode";
 
     const child = spawn(bin, ["run", prompt], {
-      env: {
-        ...process.env,
-        // opencode uses its own model configuration; ensure a free model fallback
-        OPENCODE_MODEL: process.env.OPENCODE_MODEL || "anthropic/claude-3-5-haiku",
-      },
+      env: { ...process.env },
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -114,272 +118,342 @@ function runOpencode(prompt) {
 
     child.on("close", (code) => {
       if (code !== 0) {
-        console.error("opencode stderr:", stderr.slice(0, 500));
-        reject(new Error(`opencode exited with code ${code}:\n${stderr.slice(0, 300)}`));
+        reject(new Error(`opencode exited ${code}: ${stderr.slice(0, 300)}`));
       } else {
         resolve(stdout);
       }
     });
 
     child.on("error", (err) => {
-      reject(new Error(`Failed to start opencode: ${err.message}\nMake sure 'npm install' was run in content-gen/`));
+      reject(new Error(`Cannot start opencode: ${err.message}`));
     });
   });
 }
 
-// ── Extract JSON from opencode output ────────────────────────────────────────
+// ── JSON extractor ────────────────────────────────────────────────────────────
 function extractJson(raw) {
-  // Try to find a JSON object in the output
-  // opencode may wrap it in markdown code fences or prose
-  const fenceMatch = raw.match(/```(?:json|typescript|ts|js|javascript)?\s*\n?([\s\S]*?)\n?```/);
-  if (fenceMatch) {
-    return fenceMatch[1].trim();
+  // 1. Try JSON/code fence — greedy from first opening fence to last closing fence
+  const fenceRe = /```(?:json|typescript|ts|js|javascript)?\s*\n([\s\S]*?)```/g;
+  let bestFence = null;
+  let m;
+  while ((m = fenceRe.exec(raw)) !== null) {
+    if (!bestFence || m[1].length > bestFence.length) bestFence = m[1];
   }
-  // Try to find a bare { ... } block (greedy, largest)
-  const braceMatch = raw.match(/(\{[\s\S]*\})/);
-  if (braceMatch) {
-    return braceMatch[1].trim();
+  if (bestFence) return bestFence.trim();
+
+  // 2. Bare code fence
+  const anyFence = raw.match(/```\s*\n([\s\S]*?)```/);
+  if (anyFence) return anyFence[1].trim();
+
+  // 3. Walk braces to find the outermost { ... } object
+  const start = raw.indexOf("{");
+  if (start !== -1) {
+    let depth = 0;
+    let inString = false;
+    let escape = false;
+    let end = -1;
+    for (let i = start; i < raw.length; i++) {
+      const c = raw[i];
+      if (escape) { escape = false; continue; }
+      if (c === "\\" && inString) { escape = true; continue; }
+      if (c === '"') { inString = !inString; continue; }
+      if (inString) continue;
+      if (c === "{") depth++;
+      else if (c === "}") {
+        depth--;
+        if (depth === 0) { end = i; break; }
+      }
+    }
+    if (end !== -1) return raw.slice(start, end + 1).trim();
   }
   return raw.trim();
 }
 
+// ── JSON fixer — handle common LLM output issues ──────────────────────────────
+function tryParseJson(str) {
+  // Attempt 1: direct parse
+  try { return JSON.parse(str); } catch {}
+
+  // Attempt 2: remove trailing commas before } or ]
+  const fix1 = str.replace(/,(\s*[}\]])/g, "$1");
+  try { return JSON.parse(fix1); } catch {}
+
+  // Attempt 3: replace literal \n inside strings that are actually newlines
+  const fix2 = fix1.replace(/(?<!\\)\n(?=[^"]*")/g, "\\n");
+  try { return JSON.parse(fix2); } catch {}
+
+  // Attempt 4: aggressively strip content after last closing brace
+  const lastBrace = str.lastIndexOf("}");
+  if (lastBrace !== -1) {
+    const trimmed = str.slice(0, lastBrace + 1);
+    const fix3 = trimmed.replace(/,(\s*[}\]])/g, "$1");
+    try { return JSON.parse(fix3); } catch {}
+  }
+
+  return null;
+}
+
 // ── Prompts ───────────────────────────────────────────────────────────────────
-const PROMPTS = {
-  question: (ch, id) => `
-You are a senior software engineer creating interview prep content.
-Generate exactly ONE Question object as a JSON object literal for the topic: ${ch.name}.
+function makePrompt(type, channel, id) {
+  switch (type) {
+    case "question": return `
+You are creating technical interview prep content. Generate ONE question about ${channel.name}.
 
-Return ONLY the JSON object, no prose, no variable declarations, no markdown prose outside the object.
-Wrap the JSON in a json code fence.
+Return ONLY a valid JSON object inside a json code fence. No other text.
 
-Required structure:
+\`\`\`json
 {
   "id": "${id}",
   "number": ${1000 + Math.floor(Math.random() * 9000)},
-  "title": "<clear interview question about ${ch.name}>",
-  "tags": ${JSON.stringify(ch.tags.slice(0, 3))},
+  "title": "REPLACE: a specific, non-trivial interview question about ${channel.name}",
+  "tags": ${JSON.stringify(channel.tags.slice(0, 3))},
   "difficulty": "intermediate",
   "votes": ${Math.floor(Math.random() * 500) + 50},
   "views": "${Math.floor(Math.random() * 10) + 1}k",
   "askedBy": "devprep-ai",
   "askedAt": "2026-03-19",
   "sections": [
-    { "type": "short", "content": "<markdown answer with **bold** and \`code\`>" },
-    { "type": "code", "language": "javascript", "content": "<working code example>", "filename": "example.js" },
-    { "type": "eli5", "content": "<simple analogy explanation for a beginner>" }
+    {
+      "type": "short",
+      "content": "REPLACE: 2-3 paragraph markdown answer with **bold** key terms and \`inline code\`"
+    },
+    {
+      "type": "code",
+      "language": "javascript",
+      "content": "REPLACE: a complete, runnable code example demonstrating the concept",
+      "filename": "example.js"
+    },
+    {
+      "type": "eli5",
+      "content": "REPLACE: a simple real-world analogy that a beginner would understand"
+    }
   ]
 }
+\`\`\`
 
-Topic: Pick a non-trivial, specific ${ch.name} concept. Make the answer detailed and educational.
-`,
+Replace all REPLACE placeholders with real, educational content about ${channel.name}. The question must NOT be about basics — pick a specific, advanced concept.`;
 
-  flashcard: (ch, id) => `
-Generate exactly ONE Flashcard JSON object for ${ch.name}.
-Return ONLY the JSON object in a json code fence.
+    case "flashcard": return `
+Generate ONE flashcard for studying ${channel.name}. Return ONLY a valid JSON object in a json code fence.
 
+\`\`\`json
 {
   "id": "${id}",
-  "front": "<concise question>",
-  "back": "<clear answer, use bullet points with \\n if needed>",
-  "hint": "<optional hint>",
-  "tags": ${JSON.stringify(ch.tags.slice(0, 2))},
+  "front": "REPLACE: a concise question about a specific ${channel.name} concept",
+  "back": "REPLACE: a clear, accurate answer (use bullet points with \\n• for lists)",
+  "hint": "REPLACE: a one-line hint that guides without giving away the answer",
+  "tags": ${JSON.stringify(channel.tags.slice(0, 2))},
   "difficulty": "intermediate",
-  "category": "${ch.name}",
-  "codeExample": { "language": "javascript", "code": "<short relevant code>" }
+  "category": "${channel.name}",
+  "codeExample": {
+    "language": "javascript",
+    "code": "REPLACE: a short (5-15 line) code snippet illustrating the concept"
+  }
 }
+\`\`\`
 
-Pick a specific, educational ${ch.name} concept. The answer should be concise but complete.
-`,
+Replace all REPLACE placeholders. Pick a concept specific to ${channel.name} that is commonly tested in interviews.`;
 
-  exam: (ch, id) => `
-Generate exactly ONE ExamQuestion JSON object for the ${ch.name} exam.
-Return ONLY the JSON in a json code fence.
+    case "exam": return `
+Generate ONE multiple-choice exam question for the ${channel.name} exam. Return ONLY a valid JSON object in a json code fence.
 
+\`\`\`json
 {
   "id": "${id}",
-  "channelId": "${ch.id}",
-  "domain": "<exam domain e.g. 'Security', 'Networking', 'Storage'>",
-  "question": "<realistic scenario-based exam question>",
+  "channelId": "${channel.id}",
+  "domain": "REPLACE: exam domain e.g. Security, Networking, Compute",
+  "question": "REPLACE: a realistic scenario-based question as found in the actual ${channel.name} exam",
   "choices": [
-    { "id": "A", "text": "<plausible option>" },
-    { "id": "B", "text": "<plausible option>" },
-    { "id": "C", "text": "<plausible option>" },
-    { "id": "D", "text": "<plausible option>" }
+    { "id": "A", "text": "REPLACE: a plausible option" },
+    { "id": "B", "text": "REPLACE: the correct answer" },
+    { "id": "C", "text": "REPLACE: a plausible distractor" },
+    { "id": "D", "text": "REPLACE: a plausible distractor" }
   ],
   "correct": "B",
-  "explanation": "<2-3 sentences explaining why the correct answer is right and why others are wrong>",
+  "explanation": "REPLACE: 2-3 sentences explaining why B is correct and why the others are wrong",
   "difficulty": "medium"
 }
+\`\`\`
 
-Make the question scenario-based and the distractors plausible. This should feel like a real ${ch.name} exam question.
-`,
+Replace all REPLACE placeholders. The question must be scenario-based, not a simple definition question. Distractors must be plausible.`;
 
-  voice: (ch, id) => `
-Generate exactly ONE VoicePrompt JSON object for ${ch.name} interview practice.
-Return ONLY the JSON in a json code fence.
+    case "voice": return `
+Generate ONE voice practice prompt for ${channel.name} interview prep. Return ONLY a valid JSON object in a json code fence.
 
+\`\`\`json
 {
   "id": "${id}",
-  "channelId": "${ch.id}",
-  "prompt": "<interview question or 'explain X' prompt, 1-2 sentences>",
+  "channelId": "${channel.id}",
+  "prompt": "REPLACE: an interview question to answer out loud, 1-2 sentences",
   "type": "technical",
   "timeLimit": 120,
   "difficulty": "intermediate",
-  "domain": "${ch.name}",
-  "keyPoints": ["<point 1>", "<point 2>", "<point 3>", "<point 4>"],
-  "followUp": "<optional follow-up question>"
+  "domain": "${channel.name}",
+  "keyPoints": [
+    "REPLACE: key point 1 the answer must cover",
+    "REPLACE: key point 2",
+    "REPLACE: key point 3",
+    "REPLACE: key point 4"
+  ],
+  "followUp": "REPLACE: a natural follow-up question an interviewer might ask"
 }
-`,
+\`\`\`
 
-  coding: (ch, id) => `
-Generate exactly ONE CodingChallenge JSON object for ${ch.name}.
-Return ONLY the JSON in a json code fence.
+Replace all REPLACE placeholders. The prompt should be a realistic technical interview question for ${channel.name}.`;
 
+    case "coding": return `
+Generate ONE coding challenge for ${channel.name}. Return ONLY a valid JSON object in a json code fence.
+
+\`\`\`json
 {
   "id": "${id}",
-  "channelId": "${ch.id}",
-  "title": "<challenge title>",
-  "slug": "<kebab-case-slug>",
+  "channelId": "${channel.id}",
+  "title": "REPLACE: challenge title",
+  "slug": "REPLACE: kebab-case-slug",
   "difficulty": "medium",
-  "tags": ${JSON.stringify(ch.tags.slice(0, 3))},
-  "category": "${ch.name}",
+  "tags": ${JSON.stringify(channel.tags.slice(0, 3))},
+  "category": "${channel.name}",
   "timeEstimate": 20,
-  "description": "<markdown description, 2-4 sentences>",
-  "constraints": ["<constraint 1>", "<constraint 2>"],
+  "description": "REPLACE: 2-3 sentence description of the problem with context",
+  "constraints": ["REPLACE: constraint 1", "REPLACE: constraint 2"],
   "examples": [
-    { "input": "<input>", "output": "<output>", "explanation": "<why>" },
-    { "input": "<input>", "output": "<output>" }
+    { "input": "REPLACE", "output": "REPLACE", "explanation": "REPLACE" },
+    { "input": "REPLACE", "output": "REPLACE" }
   ],
   "starterCode": {
-    "javascript": "// <title>\\nfunction solution(input) {\\n  // your code here\\n}\\n\\nconsole.log(solution(<example input>));",
-    "typescript": "function solution(input: any): any {\\n  // your code here\\n}",
+    "javascript": "// REPLACE: function signature with JSDoc\\nfunction solution(input) {\\n  // your code here\\n}\\n\\nconsole.log(solution(REPLACE));",
+    "typescript": "function solution(input: REPLACE): REPLACE {\\n  // your code here\\n}",
     "python": "def solution(input):\\n    # your code here\\n    pass"
   },
   "solution": {
-    "javascript": "<clean optimal JS solution with comments>",
-    "typescript": "<clean optimal TS solution>",
-    "python": "<clean optimal Python solution>"
+    "javascript": "REPLACE: complete optimal JS solution with inline comments",
+    "typescript": "REPLACE: complete optimal TS solution",
+    "python": "REPLACE: complete optimal Python solution"
   },
-  "hints": ["<hint 1 - general approach>", "<hint 2 - data structure>", "<hint 3 - near solution>"],
-  "testCases": [
-    { "input": "<input>", "expected": "<output>", "description": "<what this tests>" },
-    { "input": "<edge case>", "expected": "<output>", "description": "edge case" }
+  "hints": [
+    "REPLACE: hint 1 — general approach",
+    "REPLACE: hint 2 — data structure or algorithm to use",
+    "REPLACE: hint 3 — near the solution"
   ],
-  "eli5": "<simple real-world analogy>",
-  "approach": "<step-by-step markdown approach>",
-  "complexity": { "time": "O(n)", "space": "O(1)", "explanation": "<why>" },
-  "relatedConcepts": ["<concept 1>", "<concept 2>"]
+  "testCases": [
+    { "input": "REPLACE", "expected": "REPLACE", "description": "REPLACE: what this tests" },
+    { "input": "REPLACE edge case", "expected": "REPLACE", "description": "edge case" }
+  ],
+  "eli5": "REPLACE: real-world analogy for the problem",
+  "approach": "REPLACE: step-by-step markdown approach",
+  "complexity": { "time": "O(n)", "space": "O(1)", "explanation": "REPLACE" },
+  "relatedConcepts": ["REPLACE: concept 1", "REPLACE: concept 2"]
+}
+\`\`\`
+
+Replace ALL REPLACE placeholders with real content. The code must be syntactically correct and the solution must be optimal.`;
+
+    default:
+      throw new Error(`Unknown type: ${type}`);
+  }
 }
 
-Make the code syntactically correct and the solution truly optimal.
-`,
-};
+// ── Generate one item ─────────────────────────────────────────────────────────
+async function generateOne(db, type, channel) {
+  const id = makeId(type.slice(0, 2));
+  const prompt = makePrompt(type, channel, id);
 
-// ── Save to SQLite ────────────────────────────────────────────────────────────
-function saveToDb(db, id, channelId, type, dataObj) {
-  db.prepare(`
-    INSERT OR REPLACE INTO generated_content (id, channel_id, content_type, data, created_at)
-    VALUES (?, ?, ?, ?, strftime('%s', 'now'))
-  `).run(id, channelId, type, JSON.stringify(dataObj));
-  console.log(`✅ Saved ${type} [${id}] for ${channelId} to SQLite`);
+  console.log(`\n🤖 Calling opencode for ${type} [${channel.name}]...`);
+
+  const raw = await runOpencode(prompt);
+  console.log(`   Raw output: ${raw.length} chars`);
+
+  const jsonStr = extractJson(raw);
+
+  const parsed = tryParseJson(jsonStr);
+  if (!parsed) {
+    console.error(`   ❌ JSON parse failed after all attempts`);
+    console.error(`   Snippet: ${jsonStr.slice(0, 300)}`);
+    return false;
+  }
+
+  if (!parsed || typeof parsed !== "object") {
+    console.error(`   ❌ Result is not an object`);
+    return false;
+  }
+
+  // Ensure required fields
+  parsed.id = parsed.id || id;
+  if (type === "question" || type === "flashcard") {
+    parsed.tags = Array.isArray(parsed.tags) ? parsed.tags : channel.tags.slice(0, 2);
+  } else {
+    parsed.channelId = parsed.channelId || channel.id;
+  }
+
+  saveToDb(db, parsed.id, channel.id, type, parsed);
+  return true;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 async function main() {
   console.log("🚀 DevPrep Content Generator — powered by opencode-ai");
-  console.log(`   DB: ${DB_PATH}`);
+  console.log(`   DB:           ${DB_PATH}`);
   console.log(`   Content type: ${CONTENT_TYPE}`);
-  console.log(`   Target channel: ${TARGET_CHANNEL || "auto-detect"}`);
-  console.log(`   Count: ${COUNT}`);
+  console.log(`   Channel:      ${TARGET_CHANNEL || "auto-detect (lowest per type)"}`);
+  console.log(`   Count:        ${COUNT}`);
 
   const db = openDb();
 
-  const typeKeys =
-    CONTENT_TYPE === "auto"
-      ? ["question", "flashcard", "exam", "voice", "coding"]
-      : [CONTENT_TYPE];
+  // Determine which types to process
+  const ALL_TYPES = ["question", "flashcard", "exam", "voice", "coding"];
+  let typeKeys;
 
-  let generated = 0;
+  if (CONTENT_TYPE === "auto" || CONTENT_TYPE === "all") {
+    typeKeys = ALL_TYPES;
+  } else {
+    typeKeys = [CONTENT_TYPE];
+  }
+
+  let totalGenerated = 0;
+  let totalFailed = 0;
 
   for (const typeKey of typeKeys) {
-    if (generated >= COUNT) break;
+    // In auto mode: generate 1 item per type for the lowest channel
+    // In specific type mode: generate COUNT items
+    const itemsForType = (CONTENT_TYPE === "auto") ? 1 : COUNT;
 
-    const promptFn = PROMPTS[typeKey];
-    if (!promptFn) {
-      console.warn(`⚠️  Unknown content type: ${typeKey}`);
-      continue;
-    }
-
-    let targetChannel;
-    if (TARGET_CHANNEL) {
-      targetChannel = CHANNELS.find((c) => c.id === TARGET_CHANNEL);
-      if (!targetChannel) {
-        console.error(`❌ Unknown channel: ${TARGET_CHANNEL}`);
-        process.exit(1);
-      }
-    } else {
-      const low = findLowChannels(db, typeKey);
-      if (low.length === 0) {
-        console.log(`✓ All channels have enough ${typeKey} content`);
-        continue;
-      }
-      targetChannel = low[0].channel;
-      console.log(`\n📊 Lowest ${typeKey} count: ${targetChannel.name} (${low[0].count} items)`);
-    }
-
-    console.log(`\n📝 Generating ${typeKey} for: ${targetChannel.name}`);
-
-    const id = makeId(typeKey.slice(0, 2));
-    const prompt = promptFn(targetChannel, id);
-
-    try {
-      const raw = await runOpencode(prompt);
-      console.log(`   Raw output length: ${raw.length} chars`);
-
-      const jsonStr = extractJson(raw);
-
-      let parsed;
-      try {
-        parsed = JSON.parse(jsonStr);
-      } catch (e) {
-        console.error("❌ Failed to parse JSON from opencode output");
-        console.error("   Extracted:", jsonStr.slice(0, 300));
-        continue;
-      }
-
-      if (!parsed || typeof parsed !== "object") {
-        console.error("❌ Parsed value is not an object");
-        continue;
-      }
-
-      // Ensure required fields
-      parsed.id = parsed.id || id;
-      if (typeKey === "question" || typeKey === "flashcard") {
-        parsed.tags = parsed.tags || targetChannel.tags.slice(0, 2);
+    for (let i = 0; i < itemsForType; i++) {
+      // Pick channel
+      let channel;
+      if (TARGET_CHANNEL) {
+        channel = CHANNELS.find((c) => c.id === TARGET_CHANNEL);
+        if (!channel) {
+          console.error(`❌ Unknown channel: ${TARGET_CHANNEL}`);
+          process.exit(1);
+        }
       } else {
-        parsed.channelId = parsed.channelId || targetChannel.id;
+        const lowest = findLowestChannel(db, typeKey);
+        if (!lowest) {
+          console.log(`✓ ${typeKey}: all channels already have ≥${LOW_THRESHOLD} items — skipping`);
+          break;
+        }
+        channel = lowest.channel;
+        console.log(`\n📊 ${typeKey}: lowest is "${channel.name}" (${lowest.count} items)`);
       }
 
-      saveToDb(db, parsed.id, targetChannel.id, typeKey, parsed);
-      generated++;
-      console.log(`   Progress: ${generated}/${COUNT}`);
-    } catch (err) {
-      console.error(`❌ Error generating ${typeKey} for ${targetChannel.name}:`, err.message);
-      if (err.message.includes("opencode")) {
-        console.error("   → Make sure opencode-ai is installed: npm install in content-gen/");
-        console.error("   → Make sure opencode is configured (run `opencode` interactively first)");
+      try {
+        const ok = await generateOne(db, typeKey, channel);
+        if (ok) totalGenerated++;
+        else totalFailed++;
+      } catch (err) {
+        console.error(`\n❌ ${typeKey} for ${channel.name}:`, err.message);
+        totalFailed++;
       }
     }
   }
 
   db.close();
 
-  if (generated > 0) {
-    console.log(`\n✅ Done! Generated ${generated} item(s) saved to ${DB_PATH}`);
-    console.log("   The DevPrep frontend will load this content from the API server automatically.");
-  } else {
-    console.log("\n⚠️  No items were generated.");
-  }
+  console.log(`\n${"─".repeat(50)}`);
+  console.log(`✅ Generated: ${totalGenerated} item(s)`);
+  if (totalFailed > 0) console.log(`⚠️  Failed:    ${totalFailed} item(s)`);
+  console.log(`📁 DB:        ${DB_PATH}`);
+  console.log(`   The DevPrep API server will serve this content at /api/content`);
 }
 
 main().catch((err) => {
