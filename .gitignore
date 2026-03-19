@@ -47,3 +47,7 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# SQLite WAL journal files (db file itself is tracked)
+data/*.db-shm
+data/*.db-wal

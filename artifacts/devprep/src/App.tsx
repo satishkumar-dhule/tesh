@@ -1,10 +1,11 @@
 import { useState, useMemo, useEffect } from "react";
 import { channels, techChannels, certChannels } from "@/data/channels";
-import { questions as allQuestions } from "@/data/questions";
-import { flashcards as allFlashcards } from "@/data/flashcards";
-import { examQuestions } from "@/data/exam";
-import { voicePrompts } from "@/data/voicePractice";
-import { codingChallenges as allCoding } from "@/data/coding";
+import { questions as staticQuestions } from "@/data/questions";
+import { flashcards as staticFlashcards } from "@/data/flashcards";
+import { examQuestions as staticExam } from "@/data/exam";
+import { voicePrompts as staticVoice } from "@/data/voicePractice";
+import { codingChallenges as staticCoding } from "@/data/coding";
+import { useGeneratedContent } from "@/hooks/useGeneratedContent";
 import { QAPage } from "@/pages/QAPage";
 import { FlashcardsPage } from "@/pages/FlashcardsPage";
 import { MockExamPage } from "@/pages/MockExamPage";
@@ -45,6 +46,39 @@ function OctocatLogo({ size = 22, className }: { size?: number; className?: stri
 }
 
 export default function App() {
+  const { generated } = useGeneratedContent();
+
+  // Merge static + generated content (deduplicate by id)
+  const allQuestions = useMemo(() => {
+    const gen = (generated.question ?? []) as typeof staticQuestions;
+    const existingIds = new Set(staticQuestions.map((q) => q.id));
+    return [...staticQuestions, ...gen.filter((q) => !existingIds.has(q.id))];
+  }, [generated.question]);
+
+  const allFlashcards = useMemo(() => {
+    const gen = (generated.flashcard ?? []) as typeof staticFlashcards;
+    const existingIds = new Set(staticFlashcards.map((f) => f.id));
+    return [...staticFlashcards, ...gen.filter((f) => !existingIds.has(f.id))];
+  }, [generated.flashcard]);
+
+  const allExam = useMemo(() => {
+    const gen = (generated.exam ?? []) as typeof staticExam;
+    const existingIds = new Set(staticExam.map((e) => e.id));
+    return [...staticExam, ...gen.filter((e) => !existingIds.has(e.id))];
+  }, [generated.exam]);
+
+  const allVoice = useMemo(() => {
+    const gen = (generated.voice ?? []) as typeof staticVoice;
+    const existingIds = new Set(staticVoice.map((v) => v.id));
+    return [...staticVoice, ...gen.filter((v) => !existingIds.has(v.id))];
+  }, [generated.voice]);
+
+  const allCoding = useMemo(() => {
+    const gen = (generated.coding ?? []) as typeof staticCoding;
+    const existingIds = new Set(staticCoding.map((c) => c.id));
+    return [...staticCoding, ...gen.filter((c) => !existingIds.has(c.id))];
+  }, [generated.coding]);
+
   const [theme, setTheme] = useState<"dark" | "light">(() =>
     lsGet<"dark" | "light">(LS_KEYS.theme, "dark")
   );
@@ -89,9 +123,9 @@ export default function App() {
 
   const flashcardCategories = useMemo(() => [...new Set(filteredFlashcards.map(f => f.category))], [filteredFlashcards]);
 
-  const filteredExamQs = useMemo(() => examQuestions.filter(q => q.channelId === channelId), [channelId]);
+  const filteredExamQs = useMemo(() => allExam.filter(q => q.channelId === channelId), [allExam, channelId]);
 
-  const filteredVoicePs = useMemo(() => voicePrompts.filter(p => p.channelId === channelId), [channelId]);
+  const filteredVoicePs = useMemo(() => allVoice.filter(p => p.channelId === channelId), [allVoice, channelId]);
 
   const filteredCoding = useMemo(() => {
     const filter = ch?.tagFilter;
@@ -103,8 +137,8 @@ export default function App() {
     setChannelId(id);
     const newCh = channels.find(c => c.id === id)!;
     const newFilter = newCh?.tagFilter;
-    const newExam = examQuestions.filter(q => q.channelId === id);
-    const newVoice = voicePrompts.filter(p => p.channelId === id);
+    const newExam = allExam.filter(q => q.channelId === id);
+    const newVoice = allVoice.filter(p => p.channelId === id);
     const newQs = newFilter ? allQuestions.filter(q => q.tags.some(t => newFilter.includes(t))) : allQuestions;
     const newFc = newFilter ? allFlashcards.filter(f => f.tags.some(t => newFilter.includes(t))) : allFlashcards;
     const newCode = newFilter ? allCoding.filter(c => c.tags.some(t => newFilter.includes(t)) || c.channelId === id) : allCoding;

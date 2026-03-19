@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "type": "module",
   "private": true,
-  "description": "Auto-generates DevPrep study content using free LLMs via OpenAI-compatible APIs",
+  "description": "Generates DevPrep study content via opencode-ai and stores it in SQLite",
   "scripts": {
     "generate": "node generate-content.mjs",
     "generate:question": "CONTENT_TYPE=question node generate-content.mjs",
@@ -13,6 +13,7 @@
     "generate:voice": "CONTENT_TYPE=voice node generate-content.mjs"
   },
   "dependencies": {
-    "openai": "^4.77.0"
+    "better-sqlite3": "^12.8.0",
+    "opencode-ai": "^1.2.27"
   }
 }
