@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "AoeQjTMl1uEAr4iohWEQb"
+uri = "file://REPLIT_PROMPT.md"
+type = "text"
+title = "DevPrep — Single-Shot Replit Agent Prompt"
