@@ -478,3 +478,111 @@ tests/
 4. **Integration Tests** - API tests
 5. **E2E Tests** - Playwright smoke tests
 6. **Coverage Gate** - Fail if below threshold
+
+---
+
+## DevOps Pipeline Implementation (2026-03-19)
+
+### Completed Tasks
+
+| Task | Status | Details |
+|------|--------|---------|
+| GitHub Pages Deployment | ✅ Done | `.github/workflows/deploy.yml` created |
+| PWA Implementation | ✅ Done | vite-plugin-pwa + manifest + service worker |
+| Docker Configuration | ✅ Done | Dockerfiles + docker-compose.yml |
+| CI/CD Enhancement | ✅ Done | Security scanning + PWA build |
+| Environment Config | ✅ Done | `.env.example` documented |
+| Health Check Enhancement | ✅ Done | Database connectivity check |
+
+### Files Created
+
+```
+.github/workflows/
+├── deploy.yml          # GitHub Pages deployment
+└── ci.yml              # Full CI pipeline
+
+artifacts/devprep/
+├── Dockerfile          # Production frontend
+├── Dockerfile.dev      # Development with hot reload
+├── nginx.conf          # Nginx configuration
+├── public/
+│   ├── manifest.json   # PWA manifest
+│   ├── icon.svg        # App icon
+│   └── icon-512.svg    # Large app icon
+└── src/
+    └── components/
+        └── OfflineBanner.tsx  # Offline UI
+
+artifacts/api-server/
+└── Dockerfile          # API server container
+
+docker/
+└── README.md           # Docker documentation
+
+.env.example            # Environment variables
+.dockerignore           # Docker ignore file
+```
+
+### PWA Features
+
+- **Service Worker**: Workbox-powered with automatic updates
+- **Caching Strategy**:
+  - Static assets: CacheFirst (1 year)
+  - API calls: NetworkFirst (1 day)
+  - Images: CacheFirst (30 days)
+- **Offline Banner**: Shows when update is available
+- **App Shortcuts**: Quick access to Q&A, Flashcards, Exam
+
+### GitHub Pages Deployment
+
+The deployment workflow:
+
+1. **Build**: Compiles frontend with PWA support
+2. **Security Scan**: Runs npm audit and Snyk
+3. **Deploy**: Uploads to GitHub Pages artifact
+4. **Publish**: Deploys to `https://[owner].github.io/[repo]/`
+
+Base path is automatically set to `/[repo-name]/` for subdirectory deployment.
+
+### Docker Stack
+
+Services:
+- **api**: Express server on port 4000
+- **frontend-dev**: Vite dev server on port 3000
+- **frontend**: Production nginx on port 8080
+- **postgres**: Optional PostgreSQL database
+- **nginx**: Reverse proxy (optional)
+
+### Environment Variables
+
+Required:
+- `PORT` - Application port
+- `BASE_PATH` - URL base path (use `/repo-name/` for GitHub Pages)
+
+Optional:
+- `DATABASE_URL` - PostgreSQL connection string
+- `VITE_API_URL` - Frontend API URL
+- `NODE_ENV` - Environment mode
+
+### Health Endpoint
+
+Enhanced `/api/healthz` now includes:
+
+```json
+{
+  "status": "ok",
+  "timestamp": "2026-03-19T12:00:00.000Z",
+  "version": "1.0.0",
+  "checks": {
+    "database": {
+      "status": "ok",
+      "latency": 5
+    }
+  }
+}
+```
+
+New endpoints:
+- `/api/livez` - Liveness probe
+- `/api/readyz` - Readiness probe
+

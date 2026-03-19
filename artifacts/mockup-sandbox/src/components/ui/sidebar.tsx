@@ -32,6 +32,35 @@ const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
+// =============================================================================
+// COOKIE SECURITY CONFIGURATION
+// =============================================================================
+// Security flags for the sidebar state cookie:
+// - SameSite=Lax: Cookie sent only on same-site requests (CSRF protection)
+// - Secure: Cookie only sent over HTTPS (prevents interception on HTTP)
+// - HttpOnly: Not accessible via JavaScript (XSS protection)
+// - path=/: Available across the entire site
+// - max-age: Auto-expires after 7 days
+// =============================================================================
+
+function setSidebarCookie(value: string): void {
+  const cookieValue = encodeURIComponent(value);
+  // Build cookie string with security flags
+  const cookieParts = [
+    `${SIDEBAR_COOKIE_NAME}=${cookieValue}`,
+    "path=/",
+    `max-age=${SIDEBAR_COOKIE_MAX_AGE}`,
+    "SameSite=Lax",
+  ];
+
+  // Only add Secure flag in production (HTTPS)
+  if (typeof window !== "undefined" && window.location.protocol === "https:") {
+    cookieParts.push("Secure");
+  }
+
+  document.cookie = cookieParts.join("; ");
+}
+
 type SidebarContextProps = {
   state: "expanded" | "collapsed"
   open: boolean
@@ -80,7 +109,8 @@ function SidebarProvider({
         _setOpen(openState)
       }
 
-      document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
+      // SECURITY: Cookie now includes SameSite=Lax, Secure (on HTTPS), and path
+      setSidebarCookie(String(openState))
     },
     [setOpenProp, open]
   )

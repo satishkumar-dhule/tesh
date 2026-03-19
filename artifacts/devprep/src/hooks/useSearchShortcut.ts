@@ -1,17 +1,28 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useCallback } from "react";
+import { KEYBOARD_SHORTCUTS } from "@/lib/constants";
 
-export function useSearchShortcut(onOpen: () => void) {
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
-        event.preventDefault();
-        onOpen();
-      }
+export function useSearchShortcut(
+  onOpen: () => void,
+): React.RefObject<() => void> {
+  const callbackRef = useRef(onOpen);
+  callbackRef.current = onOpen;
+
+  const shortcutHandler = useCallback((event: KeyboardEvent) => {
+    const shortcut = KEYBOARD_SHORTCUTS.SEARCH_MODAL;
+    const metaOrCtrl = event.metaKey || event.ctrlKey;
+
+    if (event.key === shortcut.key && metaOrCtrl) {
+      event.preventDefault();
+      callbackRef.current();
     }
+  }, []);
 
-    document.addEventListener("keydown", handleKeyDown);
+  useEffect(() => {
+    document.addEventListener("keydown", shortcutHandler);
     return () => {
-      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("keydown", shortcutHandler);
     };
-  }, [onOpen]);
+  }, [shortcutHandler]);
+
+  return callbackRef as React.RefObject<() => void>;
 }

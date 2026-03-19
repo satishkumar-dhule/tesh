@@ -6,461 +6,207 @@
 
 ---
 
-## BUG-012: Database Schema Mismatch (PostgreSQL vs SQLite)
+## Executive Summary
 
-### Current State
-
-| Component              | Technology                           | Location                       |
-| ---------------------- | ------------------------------------ | ------------------------------ |
-| `lib/db`               | Drizzle ORM + PostgreSQL (pg driver) | `lib/db/src/`                  |
-| `artifacts/api-server` | Raw SQLite (better-sqlite3)          | `artifacts/api-server/src/db/` |
-
-**Details:**
-
-- `lib/db/src/index.ts` imports `drizzle-orm/node-postgres` and `pg`, expects `DATABASE_URL`
-- `lib/db/drizzle.config.ts` sets `dialect: "postgresql"` and requires `DATABASE_URL`
-- `lib/db/src/schema/index.ts` is empty (template comments only)
-- `artifacts/api-server/src/db/sqlite.ts` uses `better-sqlite3` with raw SQL
-- The `generated_content` table in SQLite stores JSON blobs with indexes on `content_type` and `channel_id`
-
-### Root Cause
-
-The `lib/db` package was scaffolded for PostgreSQL but the API server was implemented with SQLite for simplicity. The two are not connected.
-
-### Recommended Solution: **Standardize on SQLite for Local Development, Document Migration Path**
-
-**Rationale:**
-
-1. SQLite is simpler for local development (no database server needed)
-2. The current API server already uses SQLite effectively
-3. For production scaling, PostgreSQL via `lib/db` is the right choice
-4. Migrating the API server to use `lib/db` (PostgreSQL) is non-trivial and not urgent
-
-**Decision:** Keep SQLite in `artifacts/api-server`, complete `lib/db` schema as a **future migration target**, and add documentation.
-
-### Implementation Steps
-
-1. **Document the dual-database architecture** in `ARCHITECTURE.md`:
-
-   ```
-   - Local development: SQLite via `artifacts/api-server/src/db/sqlite.ts`
-   - Production: PostgreSQL via `lib/db` (TODO: migrate when scaling)
-   ```
-
-2. **Complete `lib/db/src/schema/index.ts`** as the target schema (not active):
-
-   ```typescript
-   // lib/db/src/schema/index.ts
-   import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
-
-   export const generatedContentTable = sqliteTable(
-     "generated_content",
-     {
-       id: text("id").primaryKey(),
-       channelId: text("channel_id").notNull(),
-       contentType: text("content_type").notNull(),
-       data: text("data").notNull(), // JSON string
-       createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-     },
-     (table) => ({
-       typeIdx: index("idx_type").on(table.contentType),
-       channelIdx: index("idx_channel").on(table.channelId),
-       typeChannelIdx: index("idx_type_channel").on(
-         table.contentType,
-         table.channelId,
-       ),
-     }),
-   );
-
-   export type GeneratedContent = typeof generatedContentTable.$inferSelect;
-   export type InsertGeneratedContent =
-     typeof generatedContentTable.$inferInsert;
-   ```
-
-3. **Add SQLite schema to `lib/db`** for Drizzle-to-SQLite development:
-
-   ```typescript
-   // lib/db/src/schema/sqlite.ts
-   import { defineTable } from "drizzle-orm/sqlite-driver";
-   // Same schema as above but using drizzle-orm/sqlite-core
-   ```
-
-4. **Add a `DATABASE_URL` check** in `artifacts/api-server` to support PostgreSQL when ready:
-   ```typescript
-   // artifacts/api-server/src/db/index.ts
-   const USE_SQLITE = !process.env.DATABASE_URL;
-   // If DATABASE_URL present, use @workspace/db (PostgreSQL)
-   // Otherwise fallback to SQLite
-   ```
+This document describes the final database architecture for DevPrep, a static GitHub Pages deployment for interview preparation. After evaluating PostgreSQL/Drizzle vs SQLite, **SQLite is the production database** with client-side localStorage for the frontend.
 
 ---
 
-## BUG-013: API Spec Missing (Orval Can't Generate)
+## Database Architecture Decision (BUG-012)
 
-### Current State
+### Current State (RESOLVED)
 
-- `lib/api-spec/openapi.yaml` exists but is **incomplete**
-- Only documents `/healthz` endpoint
-- **Missing endpoints** (from `artifacts/api-server/src/routes/content.ts`):
-  - `GET /content` - List all content
-  - `GET /content/:type` - List content by type (optional `channelId` query param)
-  - `GET /content/stats` - Get content statistics
+| Component | Technology | Location | Status |
+|-----------|------------|----------|--------|
+| `lib/db` | Drizzle ORM + PostgreSQL | `lib/db/` | **DEPRECATED** |
+| `artifacts/api-server` | SQLite (better-sqlite3) | `artifacts/api-server/src/db/` | **ACTIVE** |
 
-### Recommended Solution: **Complete the OpenAPI Spec**
+### Resolution: SQLite Standardization
 
-The Orval config and Zod generation are correctly set up. Only the spec needs completion.
+**Decision**: SQLite is the production database for DevPrep.
 
-### Implementation Steps
+**Rationale**:
+1. SQLite requires no database server (simpler deployment)
+2. The API server already uses SQLite effectively
+3. GitHub Pages deployment cannot run a database server
+4. Content is generated locally and committed to git
+5. PostgreSQL via `lib/db` is a future migration target, not current need
 
-1. **Update `lib/api-spec/openapi.yaml`** with all endpoints:
+### Documentation
 
-```yaml
-openapi: 3.1.0
-info:
-  title: Api
-  version: 0.1.0
-  description: DevPrep API specification
-servers:
-  - url: /api
-    description: Base API path
-tags:
-  - name: health
-    description: Health operations
-  - name: content
-    description: Generated content operations
+- `lib/db/DEPRECATED.md` - Explains deprecation status
+- `docs/database/README.md` - Complete database documentation
+- `docs/database/CLIENT_STORAGE.md` - Frontend storage patterns
 
-paths:
-  /healthz:
-    get:
-      operationId: healthCheck
-      tags: [health]
-      summary: Health check
-      responses:
-        "200":
-          description: Healthy
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/HealthStatus"
+---
 
-  /content:
-    get:
-      operationId: getContent
-      tags: [content]
-      summary: List all generated content
-      description: Returns all generated content grouped by type
-      responses:
-        "200":
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ContentListResponse"
-        "500":
-          description: Server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+## Database Schema
 
-  /content/{type}:
-    get:
-      operationId: getContentByType
-      tags: [content]
-      summary: List content by type
-      parameters:
-        - name: type
-          in: path
-          required: true
-          schema:
-            type: string
-          description: Content type (e.g., "flashcards", "quiz")
-        - name: channelId
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Filter by channel ID
-      responses:
-        "200":
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ContentByTypeResponse"
-        "500":
-          description: Server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+### Location
+`artifacts/api-server/src/db/sqlite.ts`
 
-  /content/stats:
-    get:
-      operationId: getContentStats
-      tags: [content]
-      summary: Get content statistics
-      responses:
-        "200":
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StatsResponse"
-        "500":
-          description: Server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+### Tables
 
-components:
-  schemas:
-    HealthStatus:
-      type: object
-      properties:
-        status:
-          type: string
-      required: [status]
+#### `generated_content`
+AI-generated interview prep content.
 
-    ContentListResponse:
-      type: object
-      properties:
-        ok:
-          type: boolean
-        data:
-          type: object
-          additionalProperties:
-            type: array
-            items: {}
-        total:
-          type: integer
-      required: [ok, data, total]
+| Column | Type | Description |
+|--------|------|-------------|
+| `id` | TEXT (PK) | Unique content ID |
+| `channel_id` | TEXT | Study channel |
+| `content_type` | TEXT | Type: question, flashcard, exam, voice, coding |
+| `data` | TEXT | JSON content blob |
+| `created_at` | INTEGER | Unix timestamp |
 
-    ContentByTypeResponse:
-      type: object
-      properties:
-        ok:
-          type: boolean
-        data:
-          type: array
-          items: {}
-        total:
-          type: integer
-      required: [ok, data, total]
+**Indexes**: `idx_type`, `idx_channel`, `idx_type_channel`, `idx_created_at`
 
-    StatsResponse:
-      type: object
-      properties:
-        ok:
-          type: boolean
-        stats:
-          type: array
-          items:
-            type: object
-            properties:
-              content_type:
-                type: string
-              channel_id:
-                type: string
-              count:
-                type: integer
-      required: [ok, stats]
+#### `user_progress`
+User study progress tracking.
 
-    ErrorResponse:
-      type: object
-      properties:
-        ok:
-          type: boolean
-        error:
-          type: string
-      required: [ok, error]
+| Column | Type | Description |
+|--------|------|-------------|
+| `id` | TEXT (PK) | Progress record ID |
+| `user_id` | TEXT | User identifier |
+| `progress_type` | TEXT | Type: flashcard, coding, exam, voice, qa |
+| `data` | TEXT | JSON progress data |
+| `created_at` | INTEGER | Creation timestamp |
+| `updated_at` | INTEGER | Last update timestamp |
+
+**Indexes**: `idx_progress_user`, `idx_progress_type`, `idx_progress_updated`
+
+### TTL Policy
+
+| Content Type | Retention |
+|--------------|-----------|
+| generated_content | 90 days |
+| user_progress | 180 days |
+
+Cleanup: `scripts/cleanup-db.ts`
+
+---
+
+## Data Flow
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     GitHub Repository                           │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  ┌──────────────┐     ┌──────────────┐     ┌──────────────┐    │
+│  │ opencode-ai  │────▶│ generate-    │────▶│   SQLite     │    │
+│  │ prompts      │     │ content.mjs  │     │ devprep.db  │    │
+│  └──────────────┘     └──────────────┘     └──────────────┘    │
+│                                                     │           │
+│  ┌─────────────────────────────────────────────┐    │           │
+│  │ GitHub Actions (workflows/generate-content) │────┘           │
+│  └─────────────────────────────────────────────┘              │
+│                              │                                 │
+│                              ▼                                 │
+│  ┌─────────────────────────────────────────────┐              │
+│  │ GitHub Pages (Static Site)                  │              │
+│  │ artifacts/devprep/src                       │              │
+│  └─────────────────────────────────────────────┘              │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
-2. **Regenerate the API client**:
+---
 
-   ```bash
-   cd lib/api-spec && npx orval --config orval.config.ts
-   ```
+## Client-Side Storage (localStorage)
 
-3. **Update `lib/api-zod/src/generated/types/index.ts`** to export new types.
+For the static GitHub Pages frontend:
+
+| Key | Type | TTL | Purpose |
+|-----|------|-----|---------|
+| `devprep:generated-content` | JSON | 2 min | API response cache |
+| `devprep:progress` | JSON | Permanent | User study progress |
+| `devprep:channelId` | String | Permanent | Active channel |
+| `devprep:selectedIds` | JSON | Permanent | Onboarding selection |
+| `devprep:theme` | String | Permanent | UI theme |
+| `devprep:userId` | String | Permanent | Anonymous user ID |
+
+See: `docs/database/CLIENT_STORAGE.md`
 
 ---
 
-## BUG-018: No Offline Support / PWA
+## API Endpoints
 
-### Current State
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/content` | List all content grouped by type |
+| GET | `/api/content/:type` | List content by type |
+| GET | `/api/content/stats` | Get content statistics |
+| POST | `/api/progress` | Save user progress |
+| GET | `/api/progress/:userId` | Get user progress |
+| GET | `/api/healthz` | Health check |
 
-- No `manifest.json` exists
-- No service worker registered
-- No PWA tooling configured (no `vite-plugin-pwa`)
+---
 
-### Recommended Solution: **Implement Minimal PWA with Workbox**
+## Migration System
 
-**Strategy:**
-
-- Use `vite-plugin-pwa` for easy PWA integration
-- Cache-first strategy for static assets
-- Network-first for API calls (with fallback to cached data)
-- App shell architecture for offline UI
-
-### Implementation Plan
-
-#### Step 1: Install Dependencies
+For schema updates, use the migration script:
 
 ```bash
-npm install -D vite-plugin-pwa workbox-window
+# Apply pending migrations
+pnpm --filter @workspace/scripts db:migrate
+
+# Check current status
+pnpm --filter @workspace/scripts db:status
+
+# Cleanup old records
+pnpm --filter @workspace/scripts db:cleanup
 ```
 
-#### Step 2: Create `public/manifest.json`
-
-```json
-{
-  "name": "DevPrep",
-  "short_name": "DevPrep",
-  "description": "Tech Interview Preparation App",
-  "start_url": "/",
-  "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#2563eb",
-  "icons": [
-    {
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    }
-  ]
-}
-```
-
-#### Step 3: Update `vite.config.ts`
-
-```typescript
-import { VitePWA } from "vite-plugin-pwa";
-
-export default defineConfig({
-  plugins: [
-    react(),
-    VitePWA({
-      registerType: "prompt",
-      includeAssets: ["favicon.ico", "icon-192.png", "icon-512.png"],
-      manifest: false, // Use our custom manifest.json in public/
-      workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "google-fonts-cache",
-              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: /\/api\/.*/i,
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "api-cache",
-              expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 },
-              networkTimeoutSeconds: 10,
-            },
-          },
-        ],
-      },
-    }),
-  ],
-});
-```
-
-#### Step 4: Create Offline Fallback Component
-
-```tsx
-// src/components/OfflineBanner.tsx
-import { useRegisterSW } from "virtual:pwa-register";
-
-export function OfflineBanner() {
-  const { offlineReady, needRefresh, updateServiceWorker } = useRegisterSW();
-
-  if (!offlineReady && !needRefresh) return null;
-
-  return (
-    <div className="fixed bottom-4 left-4 right-4 bg-yellow-100 border border-yellow-400 p-4 rounded shadow-lg">
-      <p className="font-medium">
-        {offlineReady ? "App ready for offline use" : "New version available"}
-      </p>
-      <div className="mt-2 flex gap-2">
-        {needRefresh && (
-          <button onClick={() => updateServiceWorker()} className="btn-primary">
-            Reload
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-```
-
-#### Step 5: Add Icon Placeholders
-
-Create placeholder icons in `public/`:
-
-- `icon-192.png` (192x192)
-- `icon-512.png` (512x512)
-
-#### Step 6: Update `index.html`
-
-```html
-<link rel="manifest" href="/manifest.json" />
-<meta name="theme-color" content="#2563eb" />
-```
-
-### Caching Strategy Summary
-
-| Resource Type           | Strategy                | Rationale                               |
-| ----------------------- | ----------------------- | --------------------------------------- |
-| Static assets (JS, CSS) | CacheFirst              | Rarely change, fast reload              |
-| HTML pages              | NetworkFirst            | Always get latest shell                 |
-| API calls               | NetworkFirst + fallback | Keep data fresh, show cached on failure |
-| Fonts                   | CacheFirst + long TTL   | External resource, cache aggressively   |
-
-### Optional Enhancements (Future)
-
-1. Background sync for content generation
-2. IndexedDB for offline content storage
-3. Push notifications for study reminders
+Location: `scripts/migrate.ts`
 
 ---
 
-## Summary
+## GitHub Actions
 
-| Bug     | Status      | Action Required                              |
-| ------- | ----------- | -------------------------------------------- |
-| BUG-012 | Documented  | Update BUG_TRACKER.md, add architecture docs |
-| BUG-013 | Can Fix Now | Complete openapi.yaml, run Orval             |
-| BUG-018 | Planned     | Implement PWA per steps above                |
+| Workflow | Schedule | Purpose |
+|----------|----------|---------|
+| `generate-content.yml` | Weekly (manual) | Generate new AI content |
+| `cleanup` | Monthly | Remove old records |
+
+Location: `.github/workflows/generate-content.yml`
 
 ---
 
-## Files to Create/Modify
+## Future Considerations
 
-### New Files
+### PostgreSQL Migration (When Needed)
 
-- `docs/ARCHITECTURE.md` - Database architecture decision
-- `public/manifest.json` - PWA manifest
-- `public/icon-192.png` - PWA icon
-- `public/icon-512.png` - PWA icon
-- `src/components/OfflineBanner.tsx` - Offline UI
+If DevPrep scales beyond single-server:
 
-### Files to Modify
+1. Migrate `lib/db` from deprecated to active
+2. Update `drizzle.config.ts` dialect to postgresql
+3. Use `drizzle-kit push` for schema sync
+4. Update API server to use `@workspace/db` instead of raw SQLite
 
-- `lib/api-spec/openapi.yaml` - Add content endpoints
-- `lib/db/src/schema/index.ts` - Complete schema
-- `vite.config.ts` - Add PWA plugin
-- `index.html` - Add manifest link
-- `BUG_TRACKER.md` - Update with decisions
+### IndexedDB (Offline Support)
+
+For PWA offline capability:
+
+- Move content cache from localStorage to IndexedDB
+- Enable background sync
+- Store larger datasets (50MB+ vs 5MB localStorage limit)
+
+---
+
+## Summary of Changes
+
+| Area | Change |
+|------|--------|
+| `lib/db` | Marked as DEPRECATED, added DEPRECATED.md |
+| `artifacts/api-server/src/db/sqlite.ts` | Enhanced with TTL/cleanup, documented schema |
+| `scripts/migrate.ts` | Created migration system |
+| `scripts/cleanup-db.ts` | Created cleanup script |
+| `docs/database/` | Created comprehensive documentation |
+| `.github/workflows/generate-content.yml` | Created CI/CD workflow |
+
+---
+
+## Related Documentation
+
+- [Database README](./database/README.md)
+- [Client Storage](./database/CLIENT_STORAGE.md)
+- [lib/db Deprecation](./lib/db/DEPRECATED.md)

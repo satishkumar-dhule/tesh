@@ -1,4 +1,64 @@
 import { useState } from "react";
+import { STORAGE_KEYS, ANALYTICS_LIMITS } from "@/lib/constants";
+
+// ============================================================================
+// LOGGER - Inline implementation to avoid workspace dependency issues
+// ============================================================================
+
+enum LogLevel {
+  DEBUG = 0,
+  INFO = 1,
+  WARN = 2,
+  ERROR = 3,
+}
+
+interface LogContext {
+  [key: string]: unknown;
+}
+
+class Logger {
+  private minLevel: LogLevel;
+  private source: string;
+
+  constructor(source: string = "analytics", minLevel: LogLevel = LogLevel.INFO) {
+    this.source = source;
+    this.minLevel = minLevel;
+  }
+
+  private shouldLog(level: LogLevel): boolean {
+    return level >= this.minLevel;
+  }
+
+  debug(message: string, context?: LogContext): void {
+    if (this.shouldLog(LogLevel.DEBUG)) {
+      console.debug(`[${new Date().toISOString()}] [DEBUG] [${this.source}] ${message}`, context ?? "");
+    }
+  }
+
+  info(message: string, context?: LogContext): void {
+    if (this.shouldLog(LogLevel.INFO)) {
+      console.info(`[${new Date().toISOString()}] [INFO] [${this.source}] ${message}`, context ?? "");
+    }
+  }
+
+  warn(message: string, context?: LogContext): void {
+    if (this.shouldLog(LogLevel.WARN)) {
+      console.warn(`[${new Date().toISOString()}] [WARN] [${this.source}] ${message}`, context ?? "");
+    }
+  }
+
+  error(message: string, context?: LogContext): void {
+    if (this.shouldLog(LogLevel.ERROR)) {
+      console.error(`[${new Date().toISOString()}] [ERROR] [${this.source}] ${message}`, context ?? "");
+    }
+  }
+}
+
+const analyticsLogger = new Logger("analytics");
+
+// ============================================================================
+// TYPES
+// ============================================================================
 
 export interface ExamAttempt {
   id: string;
@@ -82,14 +142,18 @@ export interface AnalyticsData {
   updatedAt: number;
 }
 
-const STORAGE_KEY = "devprep:analytics";
+const STORAGE_KEY = STORAGE_KEYS.ANALYTICS;
 const CURRENT_VERSION = 1;
 
+// ============================================================================
+// HELPER FUNCTIONS
+// ============================================================================
+
 function generateUserId(): string {
-  const existing = localStorage.getItem("devprep:userId");
+  const existing = localStorage.getItem(STORAGE_KEYS.USER_ID);
   if (existing) return existing;
   const newId = crypto.randomUUID();
-  localStorage.setItem("devprep:userId", newId);
+  localStorage.setItem(STORAGE_KEYS.USER_ID, newId);
   return newId;
 }
 
@@ -120,23 +184,49 @@ function calculateStreak(
   return { current: 1, longest: Math.max(1, longestStreak) };
 }
 
+function pruneOldData<T extends { timestamp?: number; practicedAt?: number; visitedAt?: number }>(
+  items: T[],
+  maxItems: number,
+  retentionPeriodMs: number,
+): T[] {
+  const now = Date.now();
+  const cutoffTime = now - retentionPeriodMs;
+
+  // Filter by retention period and limit size
+  const filtered = items.filter((item) => {
+    const timestamp = item.timestamp ?? item.practicedAt ?? item.visitedAt ?? now;
+    return timestamp > cutoffTime;
+  });
+
+  // If still over limit, keep only the most recent
+  if (filtered.length > maxItems) {
+    return filtered
+      .sort((a, b) => {
+        const timeA = a.timestamp ?? a.practicedAt ?? a.visitedAt ?? 0;
+        const timeB = b.timestamp ?? b.practicedAt ?? b.visitedAt ?? 0;
+        return timeB - timeA;
+      })
+      .slice(0, maxItems);
+  }
+
+  return filtered;
+}
+
 function loadAnalytics(): AnalyticsData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      console.log("[Analytics] No existing analytics, creating new");
+      analyticsLogger.info("No existing analytics, creating new");
       return createInitialData();
     }
     const data = JSON.parse(raw) as AnalyticsData;
-    console.log(
-      "[Analytics] Loaded from localStorage:",
-      data.signedUpTechCerts,
-      data.signedUpTechChannels,
-    );
-    // Always run migration to ensure all properties exist
+    analyticsLogger.debug("Loaded analytics data", {
+      signedUpTechCerts: data.signedUpTechCerts.length,
+      signedUpTechChannels: data.signedUpTechChannels.length,
+    });
     return migrateAnalytics(data);
   } catch (e) {
-    console.error("[Analytics] Error loading:", e);
+    analyticsLogger.error("Error loading analytics", { error: e });
     return createInitialData();
   }
 }
@@ -204,29 +294,28 @@ function migrateAnalytics(data: AnalyticsData): AnalyticsData {
 function saveAnalytics(data: AnalyticsData): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    console.log("Analytics saved:", {
-      signedUpTechCerts: data.signedUpTechCerts,
-      signedUpTechChannels: data.signedUpTechChannels,
+    analyticsLogger.debug("Analytics saved", {
+      signedUpTechCerts: data.signedUpTechCerts.length,
+      signedUpTechChannels: data.signedUpTechChannels.length,
     });
   } catch (e) {
-    console.warn("Failed to save analytics:", e);
+    analyticsLogger.warn("Failed to save analytics", { error: e });
   }
 }
+
+// ============================================================================
+// HOOK
+// ============================================================================
 
 export function useAnalytics() {
   const [analytics, setAnalytics] = useState<AnalyticsData>(() => {
     const data = loadAnalytics();
-    (window as any).analyticsDebug = () => {
-      console.log("=== Analytics Debug ===");
-      console.log("Current state:", data);
-      console.log("localStorage key:", STORAGE_KEY);
-      try {
-        const ls = localStorage.getItem(STORAGE_KEY);
-        console.log("localStorage value:", ls ? JSON.parse(ls) : null);
-      } catch (e) {
-        console.error("Error reading localStorage:", e);
-      }
-    };
+    // Debug helper for development
+    if (typeof window !== "undefined") {
+      (window as unknown as { analyticsDebug?: () => void }).analyticsDebug = () => {
+        analyticsLogger.debug("Analytics debug", { data });
+      };
+    }
     return data;
   });
 
@@ -258,7 +347,7 @@ export function useAnalytics() {
   };
 
   const trackSignedUpCerts = (certIds: string[]) => {
-    console.log("[Analytics] trackSignedUpCerts called with:", certIds);
+    analyticsLogger.debug("trackSignedUpCerts called", { certIds });
     setAnalytics((prev: AnalyticsData) => {
       const newData: AnalyticsData = {
         ...prev,
@@ -267,14 +356,14 @@ export function useAnalytics() {
         ],
         updatedAt: Date.now(),
       };
-      console.log("[Analytics] After track, certs:", newData.signedUpTechCerts);
+      analyticsLogger.debug("After track, certs", { certs: newData.signedUpTechCerts });
       saveAnalytics(newData);
       return newData;
     });
   };
 
   const trackSignedUpTechChannels = (techIds: string[]) => {
-    console.log("[Analytics] trackSignedUpTechChannels called with:", techIds);
+    analyticsLogger.debug("trackSignedUpTechChannels called", { techIds });
     setAnalytics((prev: AnalyticsData) => {
       const newData: AnalyticsData = {
         ...prev,
@@ -283,10 +372,7 @@ export function useAnalytics() {
         ],
         updatedAt: Date.now(),
       };
-      console.log(
-        "[Analytics] After track, tech channels:",
-        newData.signedUpTechChannels,
-      );
+      analyticsLogger.debug("After track, tech channels", { channels: newData.signedUpTechChannels });
       saveAnalytics(newData);
       return newData;
     });
@@ -335,9 +421,17 @@ export function useAnalytics() {
         id: crypto.randomUUID(),
         timestamp: Date.now(),
       };
+      
+      // Apply data retention and limits
+      const prunedAttempts = pruneOldData(
+        [...(prev.examAttempts ?? []), newAttempt],
+        ANALYTICS_LIMITS.MAX_EXAM_ATTEMPTS,
+        ANALYTICS_LIMITS.DATA_RETENTION_PERIOD_MS,
+      );
+
       const newData: AnalyticsData = {
         ...prev,
-        examAttempts: [...(prev.examAttempts ?? []), newAttempt],
+        examAttempts: prunedAttempts,
         updatedAt: Date.now(),
       };
       saveAnalytics(newData);
@@ -411,9 +505,17 @@ export function useAnalytics() {
         rating,
         practicedAt: Date.now(),
       };
+      
+      // Apply data retention and max limits
+      const prunedPractice = pruneOldData(
+        [...(prev.voicePractice ?? []), entry],
+        ANALYTICS_LIMITS.MAX_VOICE_PRACTICE_ENTRIES,
+        ANALYTICS_LIMITS.DATA_RETENTION_PERIOD_MS,
+      );
+
       const newData: AnalyticsData = {
         ...prev,
-        voicePractice: [...(prev.voicePractice ?? []), entry],
+        voicePractice: prunedPractice,
         updatedAt: Date.now(),
       };
       saveAnalytics(newData);
@@ -449,9 +551,15 @@ export function useAnalytics() {
         query: "",
         timestamp: Date.now(),
       };
+      
+      // Apply max limit for search events
+      const newSearchEvents = [...(prev.searchEvents ?? []), event].slice(
+        -ANALYTICS_LIMITS.MAX_SEARCH_EVENTS,
+      );
+
       const newData: AnalyticsData = {
         ...prev,
-        searchEvents: [...(prev.searchEvents ?? []), event],
+        searchEvents: newSearchEvents,
         updatedAt: Date.now(),
       };
       saveAnalytics(newData);
@@ -467,9 +575,15 @@ export function useAnalytics() {
         query,
         timestamp: Date.now(),
       };
+      
+      // Apply max limit for search events
+      const newSearchEvents = [...(prev.searchEvents ?? []), event].slice(
+        -ANALYTICS_LIMITS.MAX_SEARCH_EVENTS,
+      );
+
       const newData: AnalyticsData = {
         ...prev,
-        searchEvents: [...(prev.searchEvents ?? []), event],
+        searchEvents: newSearchEvents,
         updatedAt: Date.now(),
       };
       saveAnalytics(newData);
@@ -491,9 +605,15 @@ export function useAnalytics() {
         resultId,
         timestamp: Date.now(),
       };
+      
+      // Apply max limit for search events
+      const newSearchEvents = [...(prev.searchEvents ?? []), event].slice(
+        -ANALYTICS_LIMITS.MAX_SEARCH_EVENTS,
+      );
+
       const newData: AnalyticsData = {
         ...prev,
-        searchEvents: [...(prev.searchEvents ?? []), event],
+        searchEvents: newSearchEvents,
         updatedAt: Date.now(),
       };
       saveAnalytics(newData);
@@ -603,15 +723,7 @@ export function useAnalytics() {
     clearAnalytics,
     exportAnalytics,
     debug: () => {
-      console.log("=== Analytics Debug ===");
-      console.log("Current state:", analytics);
-      console.log("localStorage key:", STORAGE_KEY);
-      try {
-        const ls = localStorage.getItem(STORAGE_KEY);
-        console.log("localStorage value:", ls ? JSON.parse(ls) : null);
-      } catch (e) {
-        console.error("Error reading localStorage:", e);
-      }
+      analyticsLogger.debug("Analytics debug", { analytics });
     },
   };
 }

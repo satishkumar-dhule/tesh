@@ -14,6 +14,11 @@ import {
   SkeletonGroup,
   SkeletonLine,
 } from "@/components/ui/skeleton";
+import {
+  FLASHCARD_STATUS,
+  TIMEOUT_DURATIONS,
+  UI_CONSTANTS,
+} from "@/lib/constants";
 
 const STATUS_COLORS: Record<CardStatus, string> = {
   known: "hsl(var(--chart-2))",
@@ -29,6 +34,19 @@ const STATUS_LABELS: Record<CardStatus, string> = {
   unseen: "Unseen",
 };
 
+// Keyboard shortcuts mapped to status
+const KEYBOARD_STATUS_MAP: Record<string, CardStatus> = {
+  "1": FLASHCARD_STATUS.KNOWN,
+  "2": FLASHCARD_STATUS.REVIEWING,
+  "3": FLASHCARD_STATUS.HARD,
+};
+
+// Navigation direction constants
+const NAVIGATION = {
+  NEXT: 1 as const,
+  PREVIOUS: -1 as const,
+};
+
 interface FlashcardsPageProps {
   flashcards: Flashcard[];
   categories: string[];
@@ -39,10 +57,13 @@ interface FlashcardsPageProps {
 
 function FlashcardSkeleton() {
   return (
-    <div className="w-full max-w-xl" style={{ perspective: 1200 }}>
+    <div 
+      className="w-full max-w-xl" 
+      style={{ perspective: UI_CONSTANTS.FLASHCARD_PERSPECTIVE }}
+    >
       <div
         className="rounded-xl border border-border bg-card p-6"
-        style={{ minHeight: 280 }}
+        style={{ minHeight: UI_CONSTANTS.FLASHCARD_MIN_HEIGHT }}
       >
         <Skeleton variant="text" className="w-20 h-3 mb-4" />
         <Skeleton variant="heading" className="w-full mb-3" />
@@ -68,7 +89,7 @@ function SidebarSkeleton() {
         <Skeleton variant="text" className="w-full h-1.5 rounded-full" />
       </div>
       <div className="flex-1 p-3 space-y-2">
-        {[1, 2, 3, 4, 5].map((i) => (
+        {Array.from({ length: 5 }).map((_, i) => (
           <div key={i} className="flex items-center gap-2 px-3 py-2.5">
             <Skeleton variant="avatar" className="w-2 h-2 rounded-full" />
             <Skeleton variant="text" className="flex-1 h-3" />
@@ -115,16 +136,16 @@ export function FlashcardsPage({
   const active = displayCards[activeIdx];
 
   const knownCount = displayCards.filter(
-    (f) => statuses[f.id] === "known",
+    (f) => statuses[f.id] === FLASHCARD_STATUS.KNOWN,
   ).length;
   const reviewingCount = displayCards.filter(
-    (f) => statuses[f.id] === "reviewing",
+    (f) => statuses[f.id] === FLASHCARD_STATUS.REVIEWING,
   ).length;
   const hardCount = displayCards.filter(
-    (f) => statuses[f.id] === "hard",
+    (f) => statuses[f.id] === FLASHCARD_STATUS.HARD,
   ).length;
   const unseenCount = displayCards.filter(
-    (f) => !statuses[f.id] || statuses[f.id] === "unseen",
+    (f) => !statuses[f.id] || statuses[f.id] === FLASHCARD_STATUS.UNSEEN,
   ).length;
   const progressPct =
     displayCards.length > 0
@@ -133,7 +154,7 @@ export function FlashcardsPage({
 
   const done =
     displayCards.length > 0 &&
-    displayCards.every((f) => statuses[f.id] && statuses[f.id] !== "unseen");
+    displayCards.every((f) => statuses[f.id] && statuses[f.id] !== FLASHCARD_STATUS.UNSEEN);
 
   const go = useCallback((dir: 1 | -1) => {
     setFlipped(false);
@@ -141,7 +162,7 @@ export function FlashcardsPage({
       const max = displayCards.length - 1;
       return Math.max(0, Math.min(max, i + dir));
     });
-  }, []);
+  }, [displayCards.length]);
 
   const mark = (status: CardStatus) => {
     if (!active) return;
@@ -149,7 +170,7 @@ export function FlashcardsPage({
     onFlashcardUpdate?.(active.id, status);
     progressApi.saveFlashcard(channelId, active.id, status);
     if (activeIdx < displayCards.length - 1) {
-      setTimeout(() => go(1), 200);
+      setTimeout(() => go(NAVIGATION.NEXT), TIMEOUT_DURATIONS.AUTO_ADVANCE_DELAY);
     }
   };
 
@@ -181,11 +202,14 @@ export function FlashcardsPage({
           setFlipped((f) => !f);
         }
       }
-      if (e.key === "ArrowLeft") go(-1);
-      if (e.key === "ArrowRight") go(1);
-      if (e.key === "1" && flipped) mark("known");
-      if (e.key === "2" && flipped) mark("reviewing");
-      if (e.key === "3" && flipped) mark("hard");
+      if (e.key === "ArrowLeft") go(NAVIGATION.PREVIOUS);
+      if (e.key === "ArrowRight") go(NAVIGATION.NEXT);
+      
+      // Handle status marking with keyboard shortcuts
+      const status = KEYBOARD_STATUS_MAP[e.key];
+      if (status && flipped) {
+        mark(status);
+      }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
@@ -198,7 +222,7 @@ export function FlashcardsPage({
         <div className="flex-1 flex flex-col overflow-hidden">
           <div
             className="flex items-center gap-2 px-4 border-b border-border bg-card/50"
-            style={{ height: 44 }}
+            style={{ height: UI_CONSTANTS.SECTION_TABS_HEIGHT }}
           >
             <Skeleton variant="text" className="w-8 h-8 rounded" />
             <Skeleton variant="text" className="w-20 h-7 rounded" />
@@ -231,8 +255,8 @@ export function FlashcardsPage({
   }
 
   const currentStatus: CardStatus = active
-    ? statuses[active.id] || "unseen"
-    : "unseen";
+    ? statuses[active.id] || FLASHCARD_STATUS.UNSEEN
+    : FLASHCARD_STATUS.UNSEEN;
 
   return (
     <div className="flex flex-1 h-full overflow-hidden">
@@ -245,7 +269,7 @@ export function FlashcardsPage({
       {/* Sidebar */}
       <div
         className={`sidebar flex-shrink-0 flex-col border-r border-border overflow-hidden bg-card ${sidebarOpen ? "fixed left-0 top-0 h-full z-40 flex w-72" : "hidden md:flex"}`}
-        style={{ width: 260 }}
+        style={{ width: UI_CONSTANTS.SIDEBAR_WIDTH }}
       >
         <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
           <Layers size={14} className="text-muted-foreground" />
@@ -277,35 +301,38 @@ export function FlashcardsPage({
 
         {/* Status grid */}
         <div className="grid grid-cols-2 gap-1.5 p-3 border-b border-border">
-          {(["known", "reviewing", "hard", "unseen"] as CardStatus[]).map(
-            (s) => {
-              const count =
-                s === "unseen"
-                  ? unseenCount
-                  : s === "known"
-                    ? knownCount
-                    : s === "reviewing"
-                      ? reviewingCount
-                      : hardCount;
-              return (
+          {([
+            FLASHCARD_STATUS.KNOWN,
+            FLASHCARD_STATUS.REVIEWING,
+            FLASHCARD_STATUS.HARD,
+            FLASHCARD_STATUS.UNSEEN,
+          ] as CardStatus[]).map((s) => {
+            const count =
+              s === FLASHCARD_STATUS.UNSEEN
+                ? unseenCount
+                : s === FLASHCARD_STATUS.KNOWN
+                  ? knownCount
+                  : s === FLASHCARD_STATUS.REVIEWING
+                    ? reviewingCount
+                    : hardCount;
+            return (
+              <div
+                key={s}
+                className="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-muted/30"
+              >
                 <div
-                  key={s}
-                  className="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-muted/30"
-                >
-                  <div
-                    className="w-2 h-2 rounded-full"
-                    style={{ background: STATUS_COLORS[s] }}
-                  />
-                  <span className="text-[10px] text-muted-foreground">
-                    {STATUS_LABELS[s]}
-                  </span>
-                  <span className="ml-auto text-[11px] font-bold text-foreground">
-                    {count}
-                  </span>
-                </div>
-              );
-            },
-          )}
+                  className="w-2 h-2 rounded-full"
+                  style={{ background: STATUS_COLORS[s] }}
+                />
+                <span className="text-[10px] text-muted-foreground">
+                  {STATUS_LABELS[s]}
+                </span>
+                <span className="ml-auto text-[11px] font-bold text-foreground">
+                  {count}
+                </span>
+              </div>
+            );
+          })}
         </div>
 
         {/* Category filter */}
@@ -347,7 +374,7 @@ export function FlashcardsPage({
         {/* Card list */}
         <div className="flex-1 overflow-y-auto">
           {displayCards.map((f, i) => {
-            const st = statuses[f.id] || "unseen";
+            const st = statuses[f.id] || FLASHCARD_STATUS.UNSEEN;
             return (
               <button
                 key={f.id}
@@ -385,7 +412,7 @@ export function FlashcardsPage({
         {/* Toolbar */}
         <div
           className="flex items-center gap-2 px-4 border-b border-border bg-card/50"
-          style={{ height: 44 }}
+          style={{ height: UI_CONSTANTS.SECTION_TABS_HEIGHT }}
         >
           <button
             aria-label="Open sidebar menu"
@@ -414,7 +441,7 @@ export function FlashcardsPage({
           </span>
           <button
             aria-label="Previous flashcard"
-            onClick={() => go(-1)}
+            onClick={() => go(NAVIGATION.PREVIOUS)}
             disabled={activeIdx === 0}
             className="w-7 h-7 rounded flex items-center justify-center hover:bg-muted disabled:opacity-30 transition-colors"
           >
@@ -422,7 +449,7 @@ export function FlashcardsPage({
           </button>
           <button
             aria-label="Next flashcard"
-            onClick={() => go(1)}
+            onClick={() => go(NAVIGATION.NEXT)}
             disabled={activeIdx === displayCards.length - 1}
             className="w-7 h-7 rounded flex items-center justify-center hover:bg-muted disabled:opacity-30 transition-colors"
           >
@@ -465,11 +492,11 @@ export function FlashcardsPage({
             {/* 3D flip card - 60fps optimized */}
             <div
               className={`w-full max-w-xl flip-card ${flipped ? "flipped" : ""}`}
-              style={{ perspective: 1200 }}
+              style={{ perspective: UI_CONSTANTS.FLASHCARD_PERSPECTIVE }}
             >
               <button
                 className="flip-card-inner w-full cursor-pointer"
-                style={{ minHeight: 280 }}
+                style={{ minHeight: UI_CONSTANTS.FLASHCARD_MIN_HEIGHT }}
                 onClick={() => setFlipped((f) => !f)}
                 data-testid="flashcard-flip"
                 aria-label={flipped ? "Show question side" : "Show answer side"}
@@ -524,7 +551,12 @@ export function FlashcardsPage({
 
             {/* Status chips */}
             <div className="flex gap-2">
-              {(["known", "reviewing", "hard", "unseen"] as CardStatus[]).map(
+              {([
+                FLASHCARD_STATUS.KNOWN,
+                FLASHCARD_STATUS.REVIEWING,
+                FLASHCARD_STATUS.HARD,
+                FLASHCARD_STATUS.UNSEEN,
+              ] as CardStatus[]).map(
                 (s) => (
                   <span
                     key={s}
@@ -557,7 +589,7 @@ export function FlashcardsPage({
               >
                 <button
                   data-testid="flashcard-known"
-                  onClick={() => mark("known")}
+                  onClick={() => mark(FLASHCARD_STATUS.KNOWN)}
                   className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-sm font-semibold border transition-all btn-micro touch-target"
                   style={{
                     borderColor: STATUS_COLORS.known + "66",
@@ -573,7 +605,7 @@ export function FlashcardsPage({
                 </button>
                 <button
                   data-testid="flashcard-reviewing"
-                  onClick={() => mark("reviewing")}
+                  onClick={() => mark(FLASHCARD_STATUS.REVIEWING)}
                   className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-sm font-semibold border transition-all btn-micro touch-target"
                   style={{
                     borderColor: STATUS_COLORS.reviewing + "66",
@@ -589,7 +621,7 @@ export function FlashcardsPage({
                 </button>
                 <button
                   data-testid="flashcard-hard"
-                  onClick={() => mark("hard")}
+                  onClick={() => mark(FLASHCARD_STATUS.HARD)}
                   className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-sm font-semibold border transition-all btn-micro touch-target"
                   style={{
                     borderColor: STATUS_COLORS.hard + "66",

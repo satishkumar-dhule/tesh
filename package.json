@@ -13,7 +13,10 @@
     "generate:coding": "cd content-gen && CONTENT_TYPE=coding node generate-content.mjs",
     "generate:exam": "cd content-gen && CONTENT_TYPE=exam node generate-content.mjs",
     "generate:voice": "cd content-gen && CONTENT_TYPE=voice node generate-content.mjs",
-    "generate:all": "cd content-gen && TARGET_CHANNEL=javascript COUNT=1 node generate-content.mjs"
+    "generate:all": "cd content-gen && TARGET_CHANNEL=javascript COUNT=1 node generate-content.mjs",
+    "e2e": "pnpm --filter @workspace/e2e run test",
+    "e2e:headed": "pnpm --filter @workspace/e2e run test:headed",
+    "e2e:ui": "pnpm --filter @workspace/e2e run test:ui"
   },
   "private": true,
   "devDependencies": {

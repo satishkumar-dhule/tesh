@@ -12,6 +12,7 @@ import type { Question, AnswerSection } from "@/data/questions";
 import { channels } from "@/data/channels";
 import type { ReactElement } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { sanitizeSVG } from "@/lib/security";
 
 const DIFF_COLOR: Record<string, string> = {
   beginner: "hsl(var(--chart-2))",
@@ -214,9 +215,24 @@ function SectionBlock({ section }: { section: AnswerSection }) {
               {section.description}
             </div>
           </div>
+          {/*
+            XSS Prevention: SVG content is sanitized before rendering.
+            The sanitizeSVG function from @/lib/security:
+            - Validates SVG size limits (max 10KB)
+            - Removes dangerous patterns (scripts, event handlers, javascript: URLs)
+            - Whitelists only allowed SVG elements and attributes
+            
+            For enhanced security in production, consider using DOMPurify:
+            import DOMPurify from 'dompurify';
+            const cleanSVG = DOMPurify.sanitize(section.svgContent, {
+              USE_PROFILES: { svg: true },
+              ALLOWED_TAGS: ['svg', 'g', 'path', 'rect', 'circle', 'text'],
+              ALLOWED_ATTR: ['viewBox', 'fill', 'stroke', 'd', 'x', 'y', 'width', 'height']
+            });
+          */}
           <div
             className="p-4 flex justify-center bg-card"
-            dangerouslySetInnerHTML={{ __html: section.svgContent }}
+            dangerouslySetInnerHTML={{ __html: sanitizeSVG(section.svgContent) }}
           />
         </div>
       </div>

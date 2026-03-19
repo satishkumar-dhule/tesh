@@ -1,0 +1,486 @@
+{
+  "version": "1.0",
+  "schema_version": "1.0.0",
+  "description": "Topics and subtopics schema for DevPrep content generation via Splawn Team",
+  "last_updated": "2026-03-19",
+  "topics": [
+    {
+      "id": "javascript",
+      "name": "JavaScript",
+      "description": "Modern JavaScript fundamentals and advanced concepts",
+      "importance": "high",
+      "subtopics": [
+        {
+          "id": "js-variables",
+          "name": "Variables & Types",
+          "description": "var, let, const, type coercion, type checking",
+          "weight": 0.8,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "beginner",
+          "related_subtopics": ["js-functions"],
+          "real_world_applications": ["state management", "configuration"]
+        },
+        {
+          "id": "js-functions",
+          "name": "Functions & Closures",
+          "description": "Function declarations, arrow functions, closures, scope",
+          "weight": 0.9,
+          "question_types": ["conceptual", "scenario", "troubleshooting"],
+          "difficulty": "intermediate",
+          "related_subtopics": ["js-async", "js-prototype"],
+          "real_world_applications": [
+            "callbacks",
+            "module pattern",
+            "memoization"
+          ]
+        },
+        {
+          "id": "js-async",
+          "name": "Async/Await & Promises",
+          "description": "Promises, async/await, error handling, parallel execution",
+          "weight": 0.95,
+          "question_types": ["conceptual", "practical", "scenario"],
+          "difficulty": "intermediate",
+          "related_subtopics": ["js-functions"],
+          "real_world_applications": [
+            "API calls",
+            "data fetching",
+            "concurrency"
+          ]
+        },
+        {
+          "id": "js-prototype",
+          "name": "Prototypes & Inheritance",
+          "description": "Prototype chain, ES6 classes, inheritance patterns",
+          "weight": 0.7,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "intermediate",
+          "related_subtopics": ["js-functions"]
+        },
+        {
+          "id": "js-modules",
+          "name": "Modules & Imports",
+          "description": "ES modules, CommonJS, dynamic imports, bundling",
+          "weight": 0.6,
+          "question_types": ["conceptual"],
+          "difficulty": "beginner",
+          "related_subtopics": ["js-functions"]
+        },
+        {
+          "id": "js-event-loop",
+          "name": "Event Loop & Concurrency",
+          "description": "Call stack, task queue, microtasks, performance",
+          "weight": 0.85,
+          "question_types": ["conceptual", "scenario", "troubleshooting"],
+          "difficulty": "advanced",
+          "related_subtopics": ["js-async"],
+          "real_world_applications": ["UI responsiveness", "non-blocking I/O"]
+        }
+      ],
+      "estimated_questions_needed": 15
+    },
+    {
+      "id": "react",
+      "name": "React",
+      "description": "React library patterns, hooks, and best practices",
+      "importance": "high",
+      "subtopics": [
+        {
+          "id": "react-hooks",
+          "name": "Hooks Deep Dive",
+          "description": "useState, useEffect, useContext, custom hooks",
+          "weight": 0.95,
+          "question_types": ["conceptual", "practical", "scenario"],
+          "difficulty": "intermediate",
+          "related_subtopics": ["react-state", "react-performance"]
+        },
+        {
+          "id": "react-state",
+          "name": "State Management",
+          "description": "Local state, lift state, state machines, Redux basics",
+          "weight": 0.9,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "intermediate",
+          "related_subtopics": ["react-hooks", "react-context"]
+        },
+        {
+          "id": "react-context",
+          "name": "Context API",
+          "description": "Context creation, providers, performance considerations",
+          "weight": 0.7,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "intermediate",
+          "related_subtopics": ["react-hooks", "react-state"]
+        },
+        {
+          "id": "react-rendering",
+          "name": "Rendering & Reconciliation",
+          "description": "Virtual DOM, diffing algorithm, render optimization",
+          "weight": 0.85,
+          "question_types": ["conceptual", "scenario"],
+          "difficulty": "advanced",
+          "related_subtopics": ["react-performance"]
+        },
+        {
+          "id": "react-performance",
+          "name": "Performance Optimization",
+          "description": "useMemo, useCallback, React.memo, code splitting",
+          "weight": 0.8,
+          "question_types": ["practical", "scenario"],
+          "difficulty": "advanced",
+          "related_subtopics": ["react-hooks", "react-rendering"]
+        },
+        {
+          "id": "react-testing",
+          "name": "Testing React",
+          "description": "Jest, React Testing Library, testing patterns",
+          "weight": 0.6,
+          "question_types": ["practical"],
+          "difficulty": "intermediate"
+        }
+      ],
+      "estimated_questions_needed": 12
+    },
+    {
+      "id": "typescript",
+      "name": "TypeScript",
+      "description": "TypeScript type system and advanced typing patterns",
+      "importance": "high",
+      "subtopics": [
+        {
+          "id": "ts-basic-types",
+          "name": "Basic Types & Interfaces",
+          "description": "Primitive types, interfaces, type aliases",
+          "weight": 0.9,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "beginner"
+        },
+        {
+          "id": "ts-generics",
+          "name": "Generics",
+          "description": "Generic functions, constraints, conditional types",
+          "weight": 0.95,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "ts-advanced",
+          "name": "Advanced Types",
+          "description": "Mapped types, utility types, template literal types",
+          "weight": 0.8,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "advanced"
+        },
+        {
+          "id": "ts-decorators",
+          "name": "Decorators & Metadata",
+          "description": "Class decorators, method decorators, reflect-metadata",
+          "weight": 0.5,
+          "question_types": ["conceptual"],
+          "difficulty": "advanced"
+        }
+      ],
+      "estimated_questions_needed": 10
+    },
+    {
+      "id": "algorithms",
+      "name": "Algorithms & Data Structures",
+      "description": "Core algorithms, data structures, and problem-solving",
+      "importance": "high",
+      "subtopics": [
+        {
+          "id": "algo-complexity",
+          "name": "Time & Space Complexity",
+          "description": "Big O notation, analyzing algorithms, optimization",
+          "weight": 0.95,
+          "question_types": ["conceptual", "scenario"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "algo-arrays",
+          "name": "Arrays & Strings",
+          "description": "Two pointers, sliding window, string manipulation",
+          "weight": 0.9,
+          "question_types": ["practical", "scenario"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "algo-linked-lists",
+          "name": "Linked Lists",
+          "description": "Singly/doubly linked lists, reversal, cycle detection",
+          "weight": 0.8,
+          "question_types": ["practical"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "algo-trees",
+          "name": "Trees & Graphs",
+          "description": "Binary trees, BST, BFS, DFS, graph traversal",
+          "weight": 0.95,
+          "question_types": ["practical", "scenario"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "algo-dynamic",
+          "name": "Dynamic Programming",
+          "description": "Memoization, tabulation, optimization problems",
+          "weight": 0.85,
+          "question_types": ["practical", "scenario"],
+          "difficulty": "advanced"
+        },
+        {
+          "id": "algo-sorting",
+          "name": "Sorting & Searching",
+          "description": "Quick sort, merge sort, binary search variants",
+          "weight": 0.8,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "algo-hashing",
+          "name": "Hash Tables",
+          "description": "Hash functions, collision resolution, use cases",
+          "weight": 0.85,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "intermediate"
+        }
+      ],
+      "estimated_questions_needed": 15
+    },
+    {
+      "id": "system-design",
+      "name": "System Design",
+      "description": "Distributed systems, scalability, and architecture",
+      "importance": "high",
+      "subtopics": [
+        {
+          "id": "sd-scalability",
+          "name": "Scalability Principles",
+          "description": "Horizontal vs vertical scaling, load balancing, caching",
+          "weight": 0.95,
+          "question_types": ["conceptual", "scenario"],
+          "difficulty": "advanced"
+        },
+        {
+          "id": "sd-databases",
+          "name": "Database Design",
+          "description": "SQL vs NoSQL, indexing, sharding, replication",
+          "weight": 0.9,
+          "question_types": ["conceptual", "scenario"],
+          "difficulty": "advanced"
+        },
+        {
+          "id": "sd-caching",
+          "name": "Caching Strategies",
+          "description": "CDN, Redis, cache invalidation, patterns",
+          "weight": 0.85,
+          "question_types": ["conceptual", "scenario"],
+          "difficulty": "advanced"
+        },
+        {
+          "id": "sd-microservices",
+          "name": "Microservices",
+          "description": "Service discovery, API gateway, event-driven architecture",
+          "weight": 0.8,
+          "question_types": ["conceptual", "scenario"],
+          "difficulty": "advanced"
+        },
+        {
+          "id": "sd-messaging",
+          "name": "Message Queues",
+          "description": "RabbitMQ, Kafka, pub/sub patterns, event sourcing",
+          "weight": 0.75,
+          "question_types": ["conceptual"],
+          "difficulty": "advanced"
+        }
+      ],
+      "estimated_questions_needed": 10
+    },
+    {
+      "id": "devops",
+      "name": "DevOps & Infrastructure",
+      "description": "CI/CD, containers, and cloud infrastructure",
+      "importance": "medium",
+      "subtopics": [
+        {
+          "id": "devops-docker",
+          "name": "Docker & Containers",
+          "description": "Dockerfiles, images, compose, networking",
+          "weight": 0.9,
+          "question_types": ["practical", "scenario"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "devops-k8s",
+          "name": "Kubernetes",
+          "description": "Pods, services, deployments, Helm, operators",
+          "weight": 0.85,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "advanced"
+        },
+        {
+          "id": "devops-cicd",
+          "name": "CI/CD Pipelines",
+          "description": "GitHub Actions, Jenkins, deployment strategies",
+          "weight": 0.8,
+          "question_types": ["practical"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "devops-monitoring",
+          "name": "Monitoring & Logging",
+          "description": "Prometheus, Grafana, ELK stack, tracing",
+          "weight": 0.7,
+          "question_types": ["conceptual"],
+          "difficulty": "intermediate"
+        }
+      ],
+      "estimated_questions_needed": 8
+    },
+    {
+      "id": "networking",
+      "name": "Networking",
+      "description": "HTTP, APIs, and network fundamentals",
+      "importance": "medium",
+      "subtopics": [
+        {
+          "id": "net-http",
+          "name": "HTTP & HTTPS",
+          "description": "Methods, status codes, headers, TLS/SSL",
+          "weight": 0.9,
+          "question_types": ["conceptual", "scenario"],
+          "difficulty": "beginner"
+        },
+        {
+          "id": "net-rest",
+          "name": "REST APIs",
+          "description": "REST principles, versioning, best practices",
+          "weight": 0.85,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "net-websockets",
+          "name": "WebSockets",
+          "description": "Real-time communication, Socket.io, protocols",
+          "weight": 0.7,
+          "question_types": ["conceptual"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "net-dns",
+          "name": "DNS & CDN",
+          "description": "DNS resolution, CDN caching, edge computing",
+          "weight": 0.65,
+          "question_types": ["conceptual"],
+          "difficulty": "intermediate"
+        }
+      ],
+      "estimated_questions_needed": 6
+    },
+    {
+      "id": "aws",
+      "name": "AWS Cloud",
+      "description": "Amazon Web Services core services and architecture",
+      "importance": "medium",
+      "subtopics": [
+        {
+          "id": "aws-compute",
+          "name": "Compute Services",
+          "description": "EC2, Lambda, ECS, EKS, serverless patterns",
+          "weight": 0.9,
+          "question_types": ["conceptual", "scenario"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "aws-storage",
+          "name": "Storage & Databases",
+          "description": "S3, EBS, RDS, DynamoDB, caching",
+          "weight": 0.85,
+          "question_types": ["conceptual", "practical"],
+          "difficulty": "intermediate"
+        },
+        {
+          "id": "aws-networking",
+          "name": "VPC & Networking",
+          "description": "VPC, subnets, security groups, route 53",
+          "weight": 0.8,
+          "question_types": ["conceptual", "scenario"],
+          "difficulty": "advanced"
+        },
+        {
+          "id": "aws-security",
+          "name": "Security & IAM",
+          "description": "IAM roles, policies, KMS, security best practices",
+          "weight": 0.85,
+          "question_types": ["conceptual"],
+          "difficulty": "advanced"
+        }
+      ],
+      "estimated_questions_needed": 8
+    }
+  ],
+  "content_types": [
+    {
+      "id": "question",
+      "name": "Interview Questions",
+      "description": "Stack Overflow-style interview questions with answers",
+      "examples": [
+        "How does the event loop work?",
+        "Explain closures in JavaScript"
+      ],
+      "estimated_per_subtopic": 3
+    },
+    {
+      "id": "flashcard",
+      "name": "Flashcards",
+      "description": "Quick review cards for spaced repetition",
+      "examples": ["What is the difference between var and let?"],
+      "estimated_per_subtopic": 5
+    },
+    {
+      "id": "exam",
+      "name": "Exam Questions",
+      "description": "Multiple-choice questions for certification prep",
+      "examples": ["Which AWS service is used for..."],
+      "estimated_per_subtopic": 3
+    },
+    {
+      "id": "coding",
+      "name": "Coding Challenges",
+      "description": "Algorithm and implementation challenges",
+      "examples": ["Implement a function that..."],
+      "estimated_per_subtopic": 2
+    },
+    {
+      "id": "voice",
+      "name": "Voice Prompts",
+      "description": "Practice questions for verbal interviews",
+      "examples": ["Explain the CAP theorem"],
+      "estimated_per_subtopic": 2
+    }
+  ],
+  "difficulty_distribution": {
+    "beginner": 0.3,
+    "intermediate": 0.5,
+    "advanced": 0.2
+  },
+  "quality_criteria": {
+    "friendliness": {
+      "description": "Encouraging tone, no condescending language",
+      "weight": 0.2
+    },
+    "technical_accuracy": {
+      "description": "Code examples runnable, explanations correct",
+      "weight": 0.4
+    },
+    "interview_relevance": {
+      "description": "Questions match real interview patterns",
+      "weight": 0.3
+    },
+    "completeness": {
+      "description": "All aspects covered, edge cases addressed",
+      "weight": 0.1
+    }
+  }
+}

@@ -1,3 +1,6 @@
+import { apiLogger } from "@workspace/shared";
+import { TIMEOUT_DURATIONS } from "@/lib/constants";
+
 const PROGRESS_API_BASE = "/api/progress";
 
 export interface ProgressData {
@@ -14,6 +17,13 @@ export interface ProgressData {
 
 const LS_PROGRESS_KEY = "devprep:progress";
 
+// Retry configuration
+const RETRY_CONFIG = {
+  maxRetries: 3,
+  baseDelayMs: 1000,
+  maxDelayMs: 5000,
+} as const;
+
 function lsGet(): ProgressData {
   try {
     const raw = localStorage.getItem(LS_PROGRESS_KEY);
@@ -27,7 +37,9 @@ function lsGet(): ProgressData {
 function lsSet(data: ProgressData) {
   try {
     localStorage.setItem(LS_PROGRESS_KEY, JSON.stringify(data));
-  } catch {}
+  } catch (error) {
+    apiLogger.error("Failed to save progress to localStorage", { error });
+  }
 }
 
 function getEmptyProgress(): ProgressData {
@@ -41,12 +53,32 @@ function getEmptyProgress(): ProgressData {
   };
 }
 
-async function apiFetch(
-  endpoint: string,
+/**
+ * Calculate exponential backoff delay with jitter
+ */
+function calculateBackoffDelay(attempt: number): number {
+  const exponentialDelay = RETRY_CONFIG.baseDelayMs * Math.pow(2, attempt);
+  const jitter = Math.random() * 0.3 * exponentialDelay;
+  return Math.min(exponentialDelay + jitter, RETRY_CONFIG.maxDelayMs);
+}
+
+/**
+ * Sleep utility for retry delays
+ */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Fetch with retry logic for network failures
+ */
+async function fetchWithRetry(
+  url: string,
   options?: RequestInit,
+  attempt = 0,
 ): Promise<Response> {
   try {
-    const response = await fetch(`${PROGRESS_API_BASE}${endpoint}`, {
+    const response = await fetch(url, {
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -54,7 +86,43 @@ async function apiFetch(
       },
     });
     return response;
+  } catch (networkError) {
+    if (attempt < RETRY_CONFIG.maxRetries - 1) {
+      const delay = calculateBackoffDelay(attempt);
+      apiLogger.warn(
+        `Network request failed, retrying in ${delay}ms`,
+        {
+          attempt: attempt + 1,
+          maxRetries: RETRY_CONFIG.maxRetries,
+          url,
+          error: networkError instanceof Error ? networkError.message : "Unknown error",
+        },
+      );
+      await sleep(delay);
+      return fetchWithRetry(url, options, attempt + 1);
+    }
+
+    apiLogger.error("Network request failed after all retries", {
+      url,
+      attempts: RETRY_CONFIG.maxRetries,
+      error: networkError instanceof Error ? networkError.message : "Unknown error",
+    });
+    throw networkError;
+  }
+}
+
+async function apiFetch(
+  endpoint: string,
+  options?: RequestInit,
+): Promise<Response> {
+  try {
+    const response = await fetchWithRetry(
+      `${PROGRESS_API_BASE}${endpoint}`,
+      options,
+    );
+    return response;
   } catch {
+    // Throw a typed error that can be handled by callers
     throw new Error("Network error");
   }
 }
@@ -66,7 +134,12 @@ export const progressApi = {
       if (response.ok) {
         return await response.json();
       }
-    } catch {}
+    } catch (error) {
+      apiLogger.warn("Failed to load progress from API, using localStorage fallback", {
+        channelId,
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
     return lsGet();
   },
 
@@ -84,7 +157,14 @@ export const progressApi = {
         method: "POST",
         body: JSON.stringify({ channelId, cardId, status }),
       });
-    } catch {}
+    } catch (error) {
+      apiLogger.warn("Failed to sync flashcard progress to server", {
+        channelId,
+        cardId,
+        status,
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
   },
 
   async saveCoding(
@@ -101,7 +181,14 @@ export const progressApi = {
         method: "POST",
         body: JSON.stringify({ channelId, challengeId, status }),
       });
-    } catch {}
+    } catch (error) {
+      apiLogger.warn("Failed to sync coding progress to server", {
+        channelId,
+        challengeId,
+        status,
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
   },
 
   async saveExam(
@@ -118,7 +205,14 @@ export const progressApi = {
         method: "POST",
         body: JSON.stringify({ channelId, examId, ...result }),
       });
-    } catch {}
+    } catch (error) {
+      apiLogger.warn("Failed to sync exam progress to server", {
+        channelId,
+        examId,
+        result,
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
   },
 
   async saveVoice(
@@ -135,7 +229,14 @@ export const progressApi = {
         method: "POST",
         body: JSON.stringify({ channelId, promptId, rating }),
       });
-    } catch {}
+    } catch (error) {
+      apiLogger.warn("Failed to sync voice practice progress to server", {
+        channelId,
+        promptId,
+        rating,
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
   },
 
   async saveQA(
@@ -153,6 +254,14 @@ export const progressApi = {
         method: "POST",
         body: JSON.stringify({ channelId, questionId, answered, correct }),
       });
-    } catch {}
+    } catch (error) {
+      apiLogger.warn("Failed to sync QA progress to server", {
+        channelId,
+        questionId,
+        answered,
+        correct,
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
   },
 };

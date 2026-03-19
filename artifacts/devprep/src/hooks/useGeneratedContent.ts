@@ -1,12 +1,21 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import type { Question } from "@/data/questions";
+import type { Flashcard } from "@/data/flashcards";
+import type { ExamQuestion } from "@/data/exam";
+import type { VoicePrompt } from "@/data/voicePractice";
+import type { CodingChallenge } from "@/data/coding";
 
-export type GeneratedContentMap = {
-  question?: any[];
-  flashcard?: any[];
-  exam?: any[];
-  voice?: any[];
-  coding?: any[];
-};
+/**
+ * Type-safe generated content map
+ * All arrays are typed to match their corresponding static data types
+ */
+export interface GeneratedContentMap {
+  question?: Question[];
+  flashcard?: Flashcard[];
+  exam?: ExamQuestion[];
+  voice?: VoicePrompt[];
+  coding?: CodingChallenge[];
+}
 
 const API_URL = "/api/content";
 const CACHE_KEY = "devprep:generated-content";
@@ -40,21 +49,29 @@ function saveCache(data: GeneratedContentMap) {
   try {
     const entry: CacheEntry = { ts: Date.now(), data };
     localStorage.setItem(CACHE_KEY, JSON.stringify(entry));
-  } catch {}
+  } catch {
+    // Silently handle storage errors
+  }
 }
 
-export function useGeneratedContent() {
+interface UseGeneratedContentResult {
+  generated: GeneratedContentMap;
+  loading: boolean;
+  error: string | null;
+  refresh: () => void;
+}
+
+/**
+ * Hook to fetch and cache generated content from the API.
+ * Falls back to localStorage cache if available.
+ * Silently fails - static data is still shown if API is unavailable.
+ */
+export function useGeneratedContent(): UseGeneratedContentResult {
   const [generated, setGenerated] = useState<GeneratedContentMap>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const cached = loadCache();
-    if (cached) {
-      setGenerated(cached);
-      return;
-    }
-
+  const fetchContent = useCallback(() => {
     setLoading(true);
     setError(null);
 
@@ -65,36 +82,34 @@ export function useGeneratedContent() {
       })
       .then((json) => {
         if (json.ok && json.data) {
-          setGenerated(json.data);
-          saveCache(json.data); // only saves if non-empty
+          // Type the response data - the API returns raw objects
+          // that we cast to our typed arrays
+          setGenerated(json.data as GeneratedContentMap);
+          saveCache(json.data as GeneratedContentMap);
         }
       })
       .catch((e) => {
         // Silently fail — static data still shows
-        setError(e.message);
-        console.warn("[DevPrep] Generated content unavailable:", e.message);
+        setError(e instanceof Error ? e.message : "Unknown error");
+        console.warn("[DevPrep] Generated content unavailable:", e);
       })
       .finally(() => setLoading(false));
   }, []);
 
-  function refresh() {
+  useEffect(() => {
+    const cached = loadCache();
+    if (cached) {
+      setGenerated(cached);
+      return;
+    }
+
+    fetchContent();
+  }, [fetchContent]);
+
+  const refresh = useCallback(() => {
     localStorage.removeItem(CACHE_KEY);
-    setLoading(true);
-    setError(null);
-    fetch(API_URL)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.ok && json.data) {
-          setGenerated(json.data);
-          saveCache(json.data);
-        }
-      })
-      .catch((e) => {
-        setError(e.message);
-        console.warn("[DevPrep] Refresh failed:", e.message);
-      })
-      .finally(() => setLoading(false));
-  }
+    fetchContent();
+  }, [fetchContent]);
 
   return { generated, loading, error, refresh };
 }
