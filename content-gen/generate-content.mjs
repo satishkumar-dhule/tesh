@@ -56,17 +56,49 @@ function openDb() {
 
 // ── Channels ──────────────────────────────────────────────────────────────────
 const CHANNELS = [
-  { id: "javascript", name: "JavaScript", tags: ["javascript", "async", "closures", "prototype"] },
-  { id: "react",      name: "React",      tags: ["react", "hooks", "state", "performance"] },
-  { id: "algorithms", name: "Algorithms", tags: ["algorithms", "sorting", "big-o", "dynamic-programming"] },
-  { id: "devops",     name: "DevOps",     tags: ["devops", "docker", "ci-cd", "linux"] },
-  { id: "kubernetes", name: "Kubernetes", tags: ["kubernetes", "k8s", "containers"] },
-  { id: "networking", name: "Networking", tags: ["networking", "http", "rest", "dns"] },
-  { id: "system-design", name: "System Design", tags: ["cs", "distributed", "concurrency", "oop"] },
-  { id: "aws-saa",    name: "AWS Solutions Architect", tags: ["aws", "cloud"] },
-  { id: "aws-dev",    name: "AWS Developer",           tags: ["aws", "serverless"] },
-  { id: "cka",        name: "Certified Kubernetes Admin", tags: ["kubernetes", "k8s"] },
-  { id: "terraform",  name: "HashiCorp Terraform",     tags: ["terraform", "iac"] },
+  {
+    id: "javascript",
+    name: "JavaScript",
+    tags: ["javascript", "async", "closures", "prototype"],
+  },
+  {
+    id: "react",
+    name: "React",
+    tags: ["react", "hooks", "state", "performance"],
+  },
+  {
+    id: "algorithms",
+    name: "Algorithms",
+    tags: ["algorithms", "sorting", "big-o", "dynamic-programming"],
+  },
+  {
+    id: "devops",
+    name: "DevOps",
+    tags: ["devops", "docker", "ci-cd", "linux"],
+  },
+  {
+    id: "kubernetes",
+    name: "Kubernetes",
+    tags: ["kubernetes", "k8s", "containers"],
+  },
+  {
+    id: "networking",
+    name: "Networking",
+    tags: ["networking", "http", "rest", "dns"],
+  },
+  {
+    id: "system-design",
+    name: "System Design",
+    tags: ["cs", "distributed", "concurrency", "oop"],
+  },
+  { id: "aws-saa", name: "AWS Solutions Architect", tags: ["aws", "cloud"] },
+  { id: "aws-dev", name: "AWS Developer", tags: ["aws", "serverless"] },
+  {
+    id: "cka",
+    name: "Certified Kubernetes Admin",
+    tags: ["kubernetes", "k8s"],
+  },
+  { id: "terraform", name: "HashiCorp Terraform", tags: ["terraform", "iac"] },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -76,7 +108,9 @@ function makeId(prefix) {
 
 function countGenerated(db, type) {
   const rows = db
-    .prepare("SELECT channel_id, COUNT(*) as n FROM generated_content WHERE content_type = ? GROUP BY channel_id")
+    .prepare(
+      "SELECT channel_id, COUNT(*) as n FROM generated_content WHERE content_type = ? GROUP BY channel_id",
+    )
     .all(type);
   const map = {};
   for (const r of rows) map[r.channel_id] = r.n;
@@ -85,18 +119,22 @@ function countGenerated(db, type) {
 
 function findLowestChannel(db, type) {
   const counts = countGenerated(db, type);
-  const sorted = CHANNELS
-    .map((ch) => ({ channel: ch, count: counts[ch.id] || 0 }))
+  const sorted = CHANNELS.map((ch) => ({
+    channel: ch,
+    count: counts[ch.id] || 0,
+  }))
     .filter((x) => x.count < LOW_THRESHOLD)
     .sort((a, b) => a.count - b.count);
   return sorted.length > 0 ? sorted[0] : null;
 }
 
 function saveToDb(db, id, channelId, type, dataObj) {
-  db.prepare(`
+  db.prepare(
+    `
     INSERT OR REPLACE INTO generated_content (id, channel_id, content_type, data, created_at)
     VALUES (?, ?, ?, ?, strftime('%s', 'now'))
-  `).run(id, channelId, type, JSON.stringify(dataObj));
+  `,
+  ).run(id, channelId, type, JSON.stringify(dataObj));
   console.log(`   ✅ Saved ${type} [${id}] for channel "${channelId}"`);
 }
 
@@ -105,8 +143,10 @@ function runOpencode(prompt) {
   return new Promise((resolve, reject) => {
     const binPath = path.resolve(__dirname, "node_modules/.bin/opencode");
     const bin = fs.existsSync(binPath) ? binPath : "opencode";
+    const workDir = "/tmp/opencode-content-gen";
+    fs.mkdirSync(workDir, { recursive: true });
 
-    const child = spawn(bin, ["run", prompt], {
+    const child = spawn(bin, ["run", "--dir", workDir, prompt], {
       env: { ...process.env },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -154,14 +194,26 @@ function extractJson(raw) {
     let end = -1;
     for (let i = start; i < raw.length; i++) {
       const c = raw[i];
-      if (escape) { escape = false; continue; }
-      if (c === "\\" && inString) { escape = true; continue; }
-      if (c === '"') { inString = !inString; continue; }
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (c === "\\" && inString) {
+        escape = true;
+        continue;
+      }
+      if (c === '"') {
+        inString = !inString;
+        continue;
+      }
       if (inString) continue;
       if (c === "{") depth++;
       else if (c === "}") {
         depth--;
-        if (depth === 0) { end = i; break; }
+        if (depth === 0) {
+          end = i;
+          break;
+        }
       }
     }
     if (end !== -1) return raw.slice(start, end + 1).trim();
@@ -172,22 +224,30 @@ function extractJson(raw) {
 // ── JSON fixer — handle common LLM output issues ──────────────────────────────
 function tryParseJson(str) {
   // Attempt 1: direct parse
-  try { return JSON.parse(str); } catch {}
+  try {
+    return JSON.parse(str);
+  } catch {}
 
   // Attempt 2: remove trailing commas before } or ]
   const fix1 = str.replace(/,(\s*[}\]])/g, "$1");
-  try { return JSON.parse(fix1); } catch {}
+  try {
+    return JSON.parse(fix1);
+  } catch {}
 
   // Attempt 3: replace literal \n inside strings that are actually newlines
   const fix2 = fix1.replace(/(?<!\\)\n(?=[^"]*")/g, "\\n");
-  try { return JSON.parse(fix2); } catch {}
+  try {
+    return JSON.parse(fix2);
+  } catch {}
 
   // Attempt 4: aggressively strip content after last closing brace
   const lastBrace = str.lastIndexOf("}");
   if (lastBrace !== -1) {
     const trimmed = str.slice(0, lastBrace + 1);
     const fix3 = trimmed.replace(/,(\s*[}\]])/g, "$1");
-    try { return JSON.parse(fix3); } catch {}
+    try {
+      return JSON.parse(fix3);
+    } catch {}
   }
 
   return null;
@@ -196,7 +256,8 @@ function tryParseJson(str) {
 // ── Prompts ───────────────────────────────────────────────────────────────────
 function makePrompt(type, channel, id) {
   switch (type) {
-    case "question": return `
+    case "question":
+      return `
 You are creating technical interview prep content. Generate ONE question about ${channel.name}.
 
 Return ONLY a valid JSON object inside a json code fence. No other text.
@@ -233,7 +294,8 @@ Return ONLY a valid JSON object inside a json code fence. No other text.
 
 Replace all REPLACE placeholders with real, educational content about ${channel.name}. The question must NOT be about basics — pick a specific, advanced concept.`;
 
-    case "flashcard": return `
+    case "flashcard":
+      return `
 Generate ONE flashcard for studying ${channel.name}. Return ONLY a valid JSON object in a json code fence.
 
 \`\`\`json
@@ -254,7 +316,8 @@ Generate ONE flashcard for studying ${channel.name}. Return ONLY a valid JSON ob
 
 Replace all REPLACE placeholders. Pick a concept specific to ${channel.name} that is commonly tested in interviews.`;
 
-    case "exam": return `
+    case "exam":
+      return `
 Generate ONE multiple-choice exam question for the ${channel.name} exam. Return ONLY a valid JSON object in a json code fence.
 
 \`\`\`json
@@ -277,7 +340,8 @@ Generate ONE multiple-choice exam question for the ${channel.name} exam. Return 
 
 Replace all REPLACE placeholders. The question must be scenario-based, not a simple definition question. Distractors must be plausible.`;
 
-    case "voice": return `
+    case "voice":
+      return `
 Generate ONE voice practice prompt for ${channel.name} interview prep. Return ONLY a valid JSON object in a json code fence.
 
 \`\`\`json
@@ -301,7 +365,8 @@ Generate ONE voice practice prompt for ${channel.name} interview prep. Return ON
 
 Replace all REPLACE placeholders. The prompt should be a realistic technical interview question for ${channel.name}.`;
 
-    case "coding": return `
+    case "coding":
+      return `
 Generate ONE coding challenge for ${channel.name}. Return ONLY a valid JSON object in a json code fence.
 
 \`\`\`json
@@ -380,7 +445,9 @@ async function generateOne(db, type, channel) {
   // Ensure required fields
   parsed.id = parsed.id || id;
   if (type === "question" || type === "flashcard") {
-    parsed.tags = Array.isArray(parsed.tags) ? parsed.tags : channel.tags.slice(0, 2);
+    parsed.tags = Array.isArray(parsed.tags)
+      ? parsed.tags
+      : channel.tags.slice(0, 2);
   } else {
     parsed.channelId = parsed.channelId || channel.id;
   }
@@ -394,7 +461,9 @@ async function main() {
   console.log("🚀 DevPrep Content Generator — powered by opencode-ai");
   console.log(`   DB:           ${DB_PATH}`);
   console.log(`   Content type: ${CONTENT_TYPE}`);
-  console.log(`   Channel:      ${TARGET_CHANNEL || "auto-detect (lowest per type)"}`);
+  console.log(
+    `   Channel:      ${TARGET_CHANNEL || "auto-detect (lowest per type)"}`,
+  );
   console.log(`   Count:        ${COUNT}`);
 
   const db = openDb();
@@ -415,7 +484,7 @@ async function main() {
   for (const typeKey of typeKeys) {
     // In auto mode: generate 1 item per type for the lowest channel
     // In specific type mode: generate COUNT items
-    const itemsForType = (CONTENT_TYPE === "auto") ? 1 : COUNT;
+    const itemsForType = CONTENT_TYPE === "auto" ? 1 : COUNT;
 
     for (let i = 0; i < itemsForType; i++) {
       // Pick channel
@@ -429,11 +498,15 @@ async function main() {
       } else {
         const lowest = findLowestChannel(db, typeKey);
         if (!lowest) {
-          console.log(`✓ ${typeKey}: all channels already have ≥${LOW_THRESHOLD} items — skipping`);
+          console.log(
+            `✓ ${typeKey}: all channels already have ≥${LOW_THRESHOLD} items — skipping`,
+          );
           break;
         }
         channel = lowest.channel;
-        console.log(`\n📊 ${typeKey}: lowest is "${channel.name}" (${lowest.count} items)`);
+        console.log(
+          `\n📊 ${typeKey}: lowest is "${channel.name}" (${lowest.count} items)`,
+        );
       }
 
       try {
@@ -453,7 +526,9 @@ async function main() {
   console.log(`✅ Generated: ${totalGenerated} item(s)`);
   if (totalFailed > 0) console.log(`⚠️  Failed:    ${totalFailed} item(s)`);
   console.log(`📁 DB:        ${DB_PATH}`);
-  console.log(`   The DevPrep API server will serve this content at /api/content`);
+  console.log(
+    `   The DevPrep API server will serve this content at /api/content`,
+  );
 }
 
 main().catch((err) => {
